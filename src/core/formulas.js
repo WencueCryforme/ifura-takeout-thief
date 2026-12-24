@@ -3,6 +3,7 @@ import { BASE_RULES, DESIGN } from '../config/design.js';
 import { ROLE_MAP, ROLES } from '../config/roles.js';
 import { SCENES, SCENE_MAP } from '../config/scenes.js';
 import { UPGRADE_MAP } from '../config/upgrades.js';
+import { TRAIT_MAP } from '../config/loot.js';
 
 export function clamp(value, min, max) {
   return Math.min(max, Math.max(min, value));
@@ -36,9 +37,30 @@ export function getScene(state) {
   return SCENE_MAP[state?.sceneId] || SCENES[0];
 }
 
+export function getAttributes(state) {
+  const raw = state?.attributes || {};
+  return {
+    stamina: clamp(Math.floor(Number(raw.stamina) || 0), 0, DESIGN.FOOD_ATTR_CAP),
+    agility: clamp(Math.floor(Number(raw.agility) || 0), 0, DESIGN.FOOD_ATTR_CAP),
+    nerve: clamp(Math.floor(Number(raw.nerve) || 0), 0, DESIGN.FOOD_ATTR_CAP),
+    luck: clamp(Math.floor(Number(raw.luck) || 0), 0, DESIGN.FOOD_ATTR_CAP)
+  };
+}
+
+export function getTraits(state) {
+  const raw = Array.isArray(state?.traits) ? state.traits : [];
+  return raw.filter((id) => Boolean(TRAIT_MAP[id]));
+}
+
+export function hasTrait(state, traitId) {
+  return getTraits(state).includes(traitId);
+}
+
 export function getModifiers(state) {
   const role = getRole(state);
   const scene = getScene(state);
+  const attributes = getAttributes(state);
+  const traits = getTraits(state);
   const levels = {
     speed: getUpgradeLevel(state, 'speed'),
     precision: getUpgradeLevel(state, 'precision'),
@@ -52,7 +74,8 @@ export function getModifiers(state) {
   const critChance = clamp(
     scene.critRate
       + BASE_RULES.PRECISION_CRIT_PER_LEVEL * levels.precision
-      + (role.critRateBonus || 0),
+      + (role.critRateBonus || 0)
+      + (traits.includes('lucky') ? 0.04 : 0),
     0,
     BASE_RULES.MAX_CRIT_CHANCE
   );
@@ -69,6 +92,7 @@ export function getModifiers(state) {
   );
   const maxAlert = scene.alertLimit
     + Math.floor(levels.scout / BASE_RULES.SCOUT_ALERT_EVERY_LEVELS)
+    + Math.floor(attributes.nerve / 8)
     + (role.alertBonus || 0);
   const comboBonusMult = role.comboBonusMult || 1;
   const comboStep = (
@@ -87,10 +111,26 @@ export function getModifiers(state) {
         + BASE_RULES.AUTO_HIT_RATE_PER_LEVEL * (levels.auto - 1)
     )
     : 0;
+  const holdMs = Math.round(
+    DESIGN.GRAB_HOLD_MS
+      * (1 - Math.min(0.3, attributes.agility * 0.02))
+      * (traits.includes('steady') ? 0.88 : 1)
+  );
+  const maxSatiation = DESIGN.MAX_SATIATION + attributes.stamina * 2;
+  const satiationCostMult = traits.includes('nightowl') ? 0.75 : 1;
+  const saleMult = 1 + attributes.luck * 0.02;
+  const detectMult = traits.includes('familiar') ? 0.8 : 1;
+  const traitChance = clamp(
+    DESIGN.SPECIAL_TRAIT_CHANCE + attributes.luck * 0.005,
+    0,
+    0.8
+  );
 
   return {
     role,
     scene,
+    attributes,
+    traits,
     levels,
     baseMult,
     critChance,
@@ -105,7 +145,13 @@ export function getModifiers(state) {
     affinity,
     affinityMult,
     autoUnlocked,
-    autoHitRate
+    autoHitRate,
+    holdMs,
+    maxSatiation,
+    satiationCostMult,
+    saleMult,
+    detectMult,
+    traitChance
   };
 }
 
@@ -196,6 +242,49 @@ export function previewGains(baseValue, combo, mods) {
   };
 }
 
+/* 外卖新鲜度决定售价与食用收益,每轮撤离后递减 */
+export function getSaleValue(item, mods) {
+  const freshness = clamp(Number(item?.freshness) || 0, 0, 1);
+  const base = Math.max(1, Number(item?.value) || 1);
+  return Math.max(1, Math.round(base * (0.35 + 0.65 * freshness) * (mods?.saleMult || 1)));
+}
+
+export function getFoodNutrition(item, mods) {
+  const freshness = clamp(Number(item?.freshness) || 0, 0, 1);
+  const base = Math.max(1, Number(item?.nutrition) || 1);
+  const ironBonus = mods?.traits?.includes('ironstomach') ? 8 : 0;
+  return Math.max(1, Math.round(base * (0.3 + 0.7 * freshness)) + ironBonus);
+}
+
+export function getFoodAttrGain(item) {
+  const freshness = clamp(Number(item?.freshness) || 0, 0, 1);
+  const nutrition = Math.max(1, Number(item?.nutrition) || 1);
+  return Math.max(1, Math.round((nutrition / 10) * (0.3 + 0.7 * freshness)));
+}
+
+export function isItemEdible(item) {
+  return clamp(Number(item?.freshness) || 0, 0, 1) >= DESIGN.MIN_EDIBLE_FRESHNESS;
+}
+
+export function getSaleDetectChance(resales, mods) {
+  const count = Math.max(0, Math.floor(Number(resales) || 0));
+  return clamp(
+    (DESIGN.BASE_SALE_DETECT_CHANCE + count * DESIGN.SALE_DETECT_PER_RESALE)
+      * (mods?.detectMult || 1),
+    0,
+    DESIGN.MAX_SALE_DETECT_CHANCE
+  );
+}
+
+export function getInspectionChance(resales) {
+  const count = Math.max(0, Math.floor(Number(resales) || 0));
+  return clamp(
+    DESIGN.BASE_INSPECTION_CHANCE + count * DESIGN.INSPECTION_PER_RESALE,
+    0,
+    DESIGN.MAX_INSPECTION_CHANCE
+  );
+}
+
 /* 离线代班按期望收益折算,并乘以离线效率系数,避免挂机收益压过主动玩法 */
 export function calcOfflineCoins(mods, elapsedSeconds) {
   if (!mods.autoUnlocked) return 0;
@@ -210,7 +299,7 @@ export function calcOfflineCoins(mods, elapsedSeconds) {
   const cycleSeconds = scene.roundTime * DESIGN.AUTO_TIME_FACTOR + 0.55;
   const netFactor = (1 + scene.cleanBonus)
     * (1 - scene.catchPenalty * (1 - mods.autoHitRate) * 1.5);
-  const perSecond = (expectedPerAttempt * netFactor) / cycleSeconds;
+  const perSecond = (expectedPerAttempt * netFactor * mods.saleMult) / cycleSeconds;
   return Math.max(0, Math.floor(perSecond * cappedSeconds * DESIGN.OFFLINE_EFFICIENCY));
 }
 

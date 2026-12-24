@@ -1,4 +1,4 @@
-/* 情景档口: 收益、暴击、节奏与风险逐级变化 */
+/* 情景点位: 收益、暴击、节奏与风险逐级变化 */
 export const SCENES = Object.freeze([
   Object.freeze({
     id: 'university',
@@ -19,9 +19,9 @@ export const SCENES = Object.freeze([
     catchPenalty: 0.20,
     cleanBonus: 0.10,
     unlockAt: 0,
-    blurb: '宿管阿姨在值班台刷手机,外卖堆在门口暂存架上没人看。拿之前对清尾号。',
-    tip: '适合熟悉按住取餐与尾号核对,先把连击滚起来。',
-    metaLine: '8 单 · 视线从容 · 失手 3 次才会被逮'
+    blurb: '宿管阿姨在值班台刷手机,外卖堆在门口暂存架上没人看。先搜再动手,拿完记得撤。',
+    tip: '适合熟悉搜-打-撤与按住取餐,先把节奏摸顺。',
+    metaLine: '8 次机会 · 视线从容 · 失手 3 次才会被逮'
   }),
   Object.freeze({
     id: 'office',
@@ -43,8 +43,8 @@ export const SCENES = Object.freeze([
     cleanBonus: 0.12,
     unlockAt: 600,
     blurb: '加班的灯还亮着,前台在工位后忙自己的,外卖摆在一楼暂存架。单价更高,视线更勤。',
-    tip: '打工人主场: 拿外卖前对清袋号尾号。',
-    metaLine: '8 单 · 视线偏快 · 封签更常见'
+    tip: '打工人主场: 搜清值守节奏再下手。',
+    metaLine: '8 次机会 · 视线偏快 · 封签更常见'
   }),
   Object.freeze({
     id: 'market',
@@ -65,9 +65,9 @@ export const SCENES = Object.freeze([
     catchPenalty: 0.22,
     cleanBonus: 0.15,
     unlockAt: 3200,
-    blurb: '烟火气最浓,摊主在摊位后招呼客人,外卖暂存点人来人往。手要快,两次失手就得收摊。',
+    blurb: '烟火气最浓,摊主在摊位后招呼客人,外卖暂存点人来人往。手要快,两次失手就得撤。',
     tip: '夜猫子的主场,金色封签更常见。',
-    metaLine: '8 单 · 视线紧凑 · 只容 2 次失手'
+    metaLine: '8 次机会 · 视线紧凑 · 只容 2 次失手'
   }),
   Object.freeze({
     id: 'luxury',
@@ -90,7 +90,7 @@ export const SCENES = Object.freeze([
     unlockAt: 12800,
     blurb: '一份和牛外卖抵得上别人半晚的收获。礼宾在台后盯着电梯,外卖暂时放在门厅暂存架。',
     tip: '退役侦察兵的主场,容错就是收益。',
-    metaLine: '8 单 · 视线飞快 · 容错极低'
+    metaLine: '8 次机会 · 视线飞快 · 容错极低'
   })
 ]);
 

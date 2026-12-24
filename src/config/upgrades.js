@@ -61,7 +61,7 @@ export const UPGRADES = Object.freeze([
     glyph: 'auto',
     accent: '#b39bff',
     summary: '自动代班',
-    description: '解锁后自动按单核对尾号取餐赚金币,升级提高代班命中率。',
+    description: '解锁后自动按搜-打-撤节奏取餐带回背包,升级提高代班命中率。',
     baseCost: 180,
     growth: 1.70,
     maxLevel: 10

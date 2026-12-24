@@ -1,4 +1,4 @@
-/* 预设身份: 每个身份拥有一项主加成与一处主场档口 */
+/* 预设身份: 每个身份拥有一项主加成与一处主场点位 */
 export const ROLES = Object.freeze([
   Object.freeze({
     id: 'student',

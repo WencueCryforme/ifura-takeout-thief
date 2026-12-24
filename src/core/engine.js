@@ -1,31 +1,28 @@
-/* 班次状态机: 第一人称直接拿取、旁人视线、真实突发与自动代班 */
+/* 搜-打-撤状态机: 近景搜看、直接按住取餐、值守视线、突发与撤离背包 */
 import { BASE_RULES, DESIGN } from '../config/design.js';
 import { getSceneEvents } from '../config/events.js';
-import { calcGain, clamp, getModifiers, isAutoUnlocked, previewGains, rollOrderValue } from './formulas.js';
+import { PLATFORM_NAMES, rollLootKind } from '../config/loot.js';
+import { calcGain, clamp, getModifiers, isAutoUnlocked } from './formulas.js';
 
-const PLATFORMS = ['美团', '饿了么', '校园送'];
 const SUDDEN_GRACE_MS = 320;
 
 function emptyControl() {
   return { holding: false, bagId: null, part: 'bag' };
 }
 
-/* 三只袋子各印一张尾号小票,尾号互不相同,平台各占一种 */
-function rollBags(rng) {
-  const used = new Set();
-  const bags = [];
-  for (let i = 0; i < 3; i += 1) {
-    let tail = 10 + Math.floor(rng() * 90);
-    let guard = 0;
-    while (used.has(tail) && guard < 90) {
-      tail = tail >= 99 ? 10 : tail + 1;
-      guard += 1;
-    }
-    used.add(tail);
-    const platform = PLATFORMS[(i + Math.floor(rng() * PLATFORMS.length)) % PLATFORMS.length];
-    bags.push({ id: i + 1, tail, platform });
-  }
-  return bags;
+/* 三只袋子各装一份校园常见外卖,平台与是否带金色封签各自独立 */
+function rollBags(rng, scene, mods, combo) {
+  const scale = scene.baseYield / 10;
+  return [1, 2, 3].map((id) => {
+    const kind = rollLootKind(rng, scene.id);
+    return {
+      id,
+      kind,
+      platform: PLATFORM_NAMES[Math.floor(rng() * PLATFORM_NAMES.length)],
+      seal: rng() < mods.critChance,
+      baseValue: calcGain(kind.value * scale, combo, false, mods)
+    };
+  });
 }
 
 export const PHASES = Object.freeze({
@@ -148,6 +145,10 @@ export class GameEngine extends EventTarget {
     if (this.phase === PHASES.STARTING || this.phase === PHASES.READY || this.phase === PHASES.RESOLUTION) {
       return false;
     }
+    if (!this.state.canStartAction()) {
+      this.emit('shift-blocked', { satiation: this.state.data.satiation });
+      return false;
+    }
     const mods = getModifiers(this.state.data);
     const wantsAuto = fromAuto === null
       ? Boolean(this.state.data.autoEnabled && mods.autoUnlocked)
@@ -165,6 +166,7 @@ export class GameEngine extends EventTarget {
       combo: 0,
       bestCombo: 0,
       earned: 0,
+      loot: [],
       alert: 0,
       maxAlert: mods.maxAlert,
       caught: false,
@@ -201,7 +203,9 @@ export class GameEngine extends EventTarget {
       if (roll < item.weight) {
         return {
           kind: item.kind,
+          channel: item.channel,
           title: item.title,
+          summary: item.summary,
           text: item.text,
           orders: item.orders || 1
         };
@@ -262,23 +266,15 @@ export class GameEngine extends EventTarget {
     }
     const mods = shift.mods;
     const riskActive = shift.risk > 0;
-    const targetBagId = 1 + Math.floor(this.rng() * 3);
-    const hasGoldenSeal = this.rng() < mods.critChance;
-    const baseValue = rollOrderValue(mods, this.rng);
-    const bags = rollBags(this.rng);
+    const bags = rollBags(this.rng, shift.scene, mods, shift.combo);
     const orderIndex = shift.attemptsDone + 1;
     const timeLimit = Math.round(shift.scene.roundTime * DESIGN.ORDER_TIME_FACTOR);
     const watcher = this.createWatcher(shift.scene, riskActive, lucky);
     const round = {
       index: orderIndex,
       mods,
-      targetBagId,
-      targetTail: bags[targetBagId - 1].tail,
       bags,
-      hasGoldenSeal,
-      baseValue,
-      preview: previewGains(baseValue, shift.combo, mods),
-      holdMs: DESIGN.GRAB_HOLD_MS,
+      holdMs: mods.holdMs,
       holdProgress: 0,
       holdBagId: null,
       exposedMs: 0,
@@ -295,9 +291,12 @@ export class GameEngine extends EventTarget {
     };
     if (this.isAutoControlling()) {
       const startAt = 420 + Math.round(this.rng() * 220);
+      const chosen = bags[Math.floor(this.rng() * bags.length)];
       round.auto = {
         startAt,
-        resolveAt: startAt + DESIGN.GRAB_HOLD_MS + 180
+        resolveAt: startAt + mods.holdMs + 180,
+        bagId: chosen.id,
+        part: chosen.seal ? 'seal' : 'bag'
       };
     } else {
       const suddenChance = riskActive
@@ -314,8 +313,10 @@ export class GameEngine extends EventTarget {
     if (event) {
       this.emit('shift-event', {
         kind: event.kind,
+        channel: event.channel,
         title: event.title,
-        text: event.text,
+        summary: event.summary,
+        detail: event.text,
         tone: event.kind === 'luck' ? 'good' : 'warn',
         orderIndex,
         risk: shift.risk,
@@ -338,8 +339,10 @@ export class GameEngine extends EventTarget {
       const spot = getSceneEvents(shift.scene.id).spotcheck;
       this.emit('shift-event', {
         kind: 'spotcheck',
+        channel: spot.channel,
         title: spot.title,
-        text: spot.text,
+        summary: spot.summary,
+        detail: spot.text,
         tone: 'danger',
         orderIndex: round.index,
         risk: shift.risk,
@@ -379,11 +382,10 @@ export class GameEngine extends EventTarget {
         round.holdProgress = clamp((round.elapsed - auto.startAt) / span, 0, 1);
         if (round.elapsed >= auto.resolveAt) {
           if (this.rng() >= shift.mods.autoHitRate) {
-            this.resolveMiss('slipped', 'auto');
+            this.resolveMiss('slipped', 'auto', auto.bagId);
             return;
           }
-          const crit = this.rng() < shift.mods.critChance;
-          this.resolveSuccess(crit, 'auto');
+          this.resolveSuccess(auto.bagId, auto.part, 'auto');
         }
       }
       return;
@@ -398,7 +400,7 @@ export class GameEngine extends EventTarget {
         round.exposedMs += dt;
         const grace = round.sudden?.active ? SUDDEN_GRACE_MS : DESIGN.SEEN_GRACE_MS;
         if (round.exposedMs >= grace) {
-          this.resolveMiss(round.sudden?.active ? 'spotcheck' : 'seen', 'manual');
+          this.resolveMiss(round.sudden?.active ? 'spotcheck' : 'seen', 'manual', control.bagId);
           return;
         }
       } else {
@@ -419,43 +421,50 @@ export class GameEngine extends EventTarget {
       return;
     }
     if (round.holdProgress >= 1) {
-      const picked = round.holdBagId;
-      if (picked !== round.targetBagId) {
-        this.resolveMiss('wrong', 'manual', picked);
-        return;
-      }
-      const crit = control.part === 'seal' && round.hasGoldenSeal;
-      this.resolveSuccess(crit, 'manual');
+      const crit = control.part === 'seal' && Boolean(round.bags[control.bagId - 1]?.seal);
+      this.resolveSuccess(control.bagId, crit ? 'seal' : 'bag', 'manual');
     }
   }
 
-  resolveSuccess(crit, source) {
+  resolveSuccess(bagId, part, source) {
     const round = this.round;
     const shift = this.shift;
     if (!round || !shift) return null;
+    const bag = round.bags[bagId - 1];
+    if (!bag) return null;
+    const crit = part === 'seal' && bag.seal;
     const comboAfter = Math.min(shift.mods.comboCap, shift.combo + 1);
-    const gain = calcGain(round.baseValue, comboAfter, crit, shift.mods);
+    const gain = calcGain(bag.baseValue, comboAfter, crit, shift.mods);
+    const loot = {
+      kindId: bag.kind.id,
+      name: bag.kind.name,
+      value: gain,
+      nutrition: bag.kind.nutrition,
+      attr: bag.kind.attr,
+      freshness: 1,
+      seal: crit
+    };
     shift.attemptsDone += 1;
     shift.hits += 1;
     if (crit) shift.crits += 1;
     shift.combo = comboAfter;
     shift.bestCombo = Math.max(shift.bestCombo, comboAfter);
     shift.earned += gain;
-    this.state.creditCoins(gain);
+    shift.loot.push(loot);
+    const satiationCost = this.state.applySatiationCost(DESIGN.ACTION_SATIATION_COST, shift.mods);
     const result = {
       type: crit ? 'crit' : 'hit',
       reason: null,
       source,
       gain,
-      crit: Boolean(crit),
+      crit,
       combo: comboAfter,
       lostCombo: 0,
       comboCap: shift.mods.comboCap,
-      baseValue: round.baseValue,
-      targetBagId: round.targetBagId,
-      targetTail: round.targetTail,
-      pickedBagId: round.targetBagId,
-      hasGoldenSeal: round.hasGoldenSeal,
+      bagId,
+      loot,
+      satiation: this.state.data.satiation,
+      satiationCost,
       alert: shift.alert,
       alertMax: shift.maxAlert,
       alertDelta: 0,
@@ -463,6 +472,7 @@ export class GameEngine extends EventTarget {
       attemptsDone: shift.attemptsDone,
       attemptsTotal: shift.attempts,
       earned: shift.earned,
+      lootCount: shift.loot.length,
       roundIndex: round.index,
       timeLimit: round.timeLimit
     };
@@ -471,13 +481,12 @@ export class GameEngine extends EventTarget {
     round.resolved = true;
     this.phase = PHASES.RESOLUTION;
     this.resolveDelay = crit ? DESIGN.CRIT_RESOLVE_MS : DESIGN.ROUND_RESOLVE_MS;
-    this.state.save();
     this.emit('attempt', result);
     this.emit('state-changed', { reason: 'attempt' });
     return result;
   }
 
-  resolveMiss(reason, source, pickedBagId = null) {
+  resolveMiss(reason, source, bagId = null) {
     const round = this.round;
     const shift = this.shift;
     if (!round || !shift) return null;
@@ -486,10 +495,10 @@ export class GameEngine extends EventTarget {
     shift.attemptsDone += 1;
     shift.misses += 1;
     const redHanded = reason === 'spotcheck';
-    const wrongPick = reason === 'wrong';
     const alertDelta = redHanded ? BASE_RULES.SPOTCHECK_ALERT_DELTA : BASE_RULES.SEEN_ALERT_DELTA;
     shift.alert = Math.min(shift.maxAlert, shift.alert + alertDelta);
     if (redHanded) shift.redHanded += 1;
+    const satiationCost = this.state.applySatiationCost(DESIGN.ACTION_SATIATION_COST, shift.mods);
     const result = {
       type: 'miss',
       reason,
@@ -499,10 +508,10 @@ export class GameEngine extends EventTarget {
       combo: 0,
       lostCombo,
       comboCap: shift.mods.comboCap,
-      targetBagId: round.targetBagId,
-      targetTail: round.targetTail,
-      pickedBagId: wrongPick ? pickedBagId : null,
-      hasGoldenSeal: round.hasGoldenSeal,
+      bagId,
+      loot: null,
+      satiation: this.state.data.satiation,
+      satiationCost,
       alert: shift.alert,
       alertMax: shift.maxAlert,
       alertDelta,
@@ -511,6 +520,7 @@ export class GameEngine extends EventTarget {
       attemptsDone: shift.attemptsDone,
       attemptsTotal: shift.attempts,
       earned: shift.earned,
+      lootCount: shift.loot.length,
       roundIndex: round.index,
       timeLimit: round.timeLimit
     };
@@ -522,7 +532,6 @@ export class GameEngine extends EventTarget {
     this.resolveDelay = redHanded
       ? Math.max(DESIGN.MISS_RESOLVE_MS, 780)
       : DESIGN.MISS_RESOLVE_MS;
-    this.state.save();
     this.emit('attempt', result);
     this.emit('state-changed', { reason: 'attempt' });
     return result;
@@ -559,6 +568,7 @@ export class GameEngine extends EventTarget {
     return true;
   }
 
+  /* 撤离: 把本轮拿到的外卖存入背包,旧外卖新鲜度下降;被逮则没收本轮外卖并扣封口费 */
   finishShift() {
     const shift = this.shift;
     if (!shift) return null;
@@ -575,11 +585,13 @@ export class GameEngine extends EventTarget {
       if (cleanBonus > 0) this.state.creditCoins(cleanBonus);
     }
     if (shift.caught) {
-      penalty = Math.round((gross + cleanBonus) * scene.catchPenalty);
+      penalty = Math.round(gross * scene.catchPenalty);
       penalty = this.state.debitCoins(penalty);
     }
-    const net = gross + cleanBonus - penalty;
-    const outcome = shift.caught ? 'caught' : shift.early ? 'early' : 'clean';
+    this.state.decayBackpack();
+    const keptLoot = shift.caught ? [] : shift.loot;
+    const stored = this.state.addLoot(keptLoot);
+    const outcome = shift.caught ? 'caught' : completed ? 'clean' : 'early';
     const wasAuto = Boolean(this.isAutoShift);
     this.state.recordShift({
       caught: shift.caught,
@@ -591,7 +603,8 @@ export class GameEngine extends EventTarget {
     });
     const summary = {
       outcome,
-      net,
+      stamp: outcome === 'clean' ? '美美撤离' : outcome === 'early' ? '提前撤离' : '被逮个正着',
+      net: cleanBonus - penalty,
       gross,
       cleanBonus,
       penalty,
@@ -601,11 +614,16 @@ export class GameEngine extends EventTarget {
       hits: shift.hits,
       crits: shift.crits,
       misses: shift.misses,
+      lootCount: keptLoot.length,
+      stored,
+      confiscated: shift.caught ? shift.loot.length : 0,
       attemptsDone: shift.attemptsDone,
       attemptsTotal: shift.attempts,
       bestCombo: shift.bestCombo,
       alert: shift.alert,
       alertMax: shift.maxAlert,
+      satiation: this.state.data.satiation,
+      maxSatiation: shift.mods.maxSatiation,
       redHanded: shift.redHanded,
       events: shift.events,
       wallet: this.state.data.wallet,
@@ -626,7 +644,8 @@ export class GameEngine extends EventTarget {
     this.phase = PHASES.SUMMARY;
     const willAutoRestart = wasAuto
       && this.state.data.autoEnabled
-      && isAutoUnlocked(this.state.data);
+      && isAutoUnlocked(this.state.data)
+      && this.state.canStartAction();
     this.autoRestartDelay = willAutoRestart ? DESIGN.SUMMARY_AUTO_RESTART_MS : 0;
     this.state.save();
     this.emit('state-changed', { reason: 'shift-end' });
@@ -681,6 +700,7 @@ export class GameEngine extends EventTarget {
             this.sessionActive
             && this.state.data.autoEnabled
             && isAutoUnlocked(this.state.data)
+            && this.state.canStartAction()
           ) {
             this.startShift({ fromAuto: true });
           }
@@ -693,6 +713,7 @@ export class GameEngine extends EventTarget {
         this.sessionActive
         && this.state.data.autoEnabled
         && isAutoUnlocked(this.state.data)
+        && this.state.canStartAction()
       ) {
         this.lobbyAutoDelay -= step;
         if (this.lobbyAutoDelay <= 0) {
