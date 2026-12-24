@@ -1,0 +1,1727 @@
+/* 主界面控制器: 第一人称近景视角、直接按住取餐与状态机/存档/音频/世界对接 */
+import { DESIGN } from '../config/design.js';
+import { ROLES } from '../config/roles.js';
+import { SCENES, SCENE_MAP } from '../config/scenes.js';
+import { UPGRADES } from '../config/upgrades.js';
+import { PHASES } from '../core/engine.js';
+import {
+  clamp,
+  describeUpgrade,
+  getModifiers,
+  getNextUnlockInfo,
+  getUpgradeCost,
+  getUpgradeLevel,
+  isAutoUnlocked,
+  isSceneUnlocked
+} from '../core/formulas.js';
+import {
+  formatDuration,
+  formatExact,
+  formatMultiplier,
+  formatNumber,
+  formatPercent
+} from '../core/format.js';
+import { icon, hydrateIcons } from './icons.js';
+
+const LOOK_YAW_RAD = (40 * Math.PI) / 180;
+const LOOK_UP_RAD = (18 * Math.PI) / 180;
+const LOOK_DOWN_RAD = (24 * Math.PI) / 180;
+const DRAG_LOOK_X = 0.0029;
+const DRAG_LOOK_Y = 0.0023;
+const KEY_LOOK_YAW = 2.0;
+const KEY_LOOK_PITCH = 1.3;
+const HOLD_RING_CIRCUMFERENCE = 2 * Math.PI * 26;
+const DRAG_CANCEL_PX = 12;
+const LOOK_KEY_CODES = new Set([
+  'ArrowLeft',
+  'ArrowRight',
+  'ArrowUp',
+  'ArrowDown',
+  'KeyA',
+  'KeyD',
+  'KeyW',
+  'KeyS'
+]);
+
+const WATCHER_TEXT = Object.freeze({
+  safe: '没往这边看',
+  warn: '要回头了',
+  look: '正盯着这边'
+});
+
+function missLabel(result) {
+  if (result.reason === 'timeout') return '超时没敢拿';
+  if (result.reason === 'spotcheck') return '被折返的人撞见';
+  if (result.reason === 'seen') return '被盯着时还动手';
+  if (result.reason === 'slipped') return '代班手滑';
+  if (result.reason === 'wrong') return '错拿,尾号对不上';
+  return '失手';
+}
+
+export class AppUI {
+  constructor({ state, engine, audio, world }) {
+    this.state = state;
+    this.engine = engine;
+    this.audio = audio;
+    this.world = world;
+
+    const $ = (id) => document.getElementById(id);
+    this.app = $('app');
+    this.stage = $('stage');
+    this.canvas = $('world');
+    this.stageSceneName = $('stageSceneName');
+    this.panelBtn = $('panelBtn');
+    this.panelCloseBtn = $('panelCloseBtn');
+    this.sheetBackdrop = $('sheetBackdrop');
+    this.sidePanel = $('sidePanel');
+    this.soundBtn = $('soundBtn');
+    this.helpBtn = $('helpBtn');
+    this.walletCard = $('walletCard');
+    this.walletValue = $('walletValue');
+    this.mobileWalletValue = $('mobileWalletValue');
+    this.progressLabel = $('progressLabel');
+    this.progressValue = $('progressValue');
+    this.progressBar = $('progressBar');
+    this.progressTrack = $('progressTrack');
+    this.tabs = Array.from(document.querySelectorAll('.tab[data-tab]'));
+    this.shiftLock = $('shiftLock');
+    this.panelBody = $('panelBody');
+    this.tabView = $('tabView');
+    this.idleBar = $('idleBar');
+    this.autoToggle = $('autoToggle');
+    this.autoToggleText = $('autoToggleText');
+    this.startBtn = $('startBtn');
+    this.startBtnLabel = $('startBtnLabel');
+    this.shiftHud = $('shiftHud');
+    this.hudEarned = $('hudEarned');
+    this.hudCombo = $('hudCombo');
+    this.hudComboBonus = $('hudComboBonus');
+    this.hudProgress = $('hudProgress');
+    this.alertPips = $('alertPips');
+    this.hudAlertChip = $('hudAlertChip');
+    this.orderChip = $('orderChip');
+    this.orderTarget = $('orderTarget');
+    this.orderSeal = $('orderSeal');
+    this.watcherChip = $('watcherChip');
+    this.watcherText = $('watcherText');
+    this.riskChip = $('riskChip');
+    this.riskText = $('riskText');
+    this.takeoverBtn = $('takeoverBtn');
+    this.cashOutBtn = $('cashOutBtn');
+    this.stageFlash = $('stageFlash');
+    this.floatLayer = $('floatLayer');
+    this.dangerOverlay = $('dangerOverlay');
+    this.aimHint = $('aimHint');
+    this.tagLoupe = $('tagLoupe');
+    this.loupeBag = $('loupeBag');
+    this.loupePlatform = $('loupePlatform');
+    this.loupeTail = $('loupeTail');
+    this.holdRing = $('holdRing');
+    this.holdRingProgress = $('holdRingProgress');
+    this.eventBanner = $('eventBanner');
+    this.eventIcon = $('eventIcon');
+    this.eventTitle = $('eventTitle');
+    this.eventText = $('eventText');
+    this.toastLayer = $('toastLayer');
+    this.modalRoot = $('modalRoot');
+
+    this.activeTab = 'scenes';
+    this.mode = 'idle';
+    this.modalOpen = false;
+    this.modalType = null;
+    this.pauseGameplay = false;
+    this.panelOpen = false;
+    this.mobileQuery = window.matchMedia('(max-width: 900px)');
+    this.knownUnlocked = new Set(
+      SCENES.filter((scene) => isSceneUnlocked(scene, this.state.data)).map((scene) => scene.id)
+    );
+    this.lastWallet = this.state.data.wallet;
+    this.flashTimer = null;
+    this.reducedMotion = typeof window.matchMedia === 'function'
+      && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+    this.holdBag = null;
+    this.hoverBag = null;
+    this.keyBag = null;
+    this.pointer = null;
+    this.lookTarget = { yaw: 0, pitch: 0 };
+    this.lookKeys = new Set();
+    this.lastAim = { bagId: null, part: 'bag' };
+    this.lastWatcherState = null;
+    this.lastChipWatcher = '';
+    this.hintKey = '';
+    this.lastHoldPct = -1;
+    this.lastOrderText = '';
+    this.lastSealHidden = null;
+    this.lastRiskHidden = null;
+    this.lastOverlayLevel = -1;
+    this.lastLoupeKey = '';
+    this.lastTakeoverHidden = false;
+    this.lastRingBag = null;
+    this.lastCashLabel = '';
+    this.lastCashDisabled = null;
+    this.hintText = undefined;
+    this.hintTone = undefined;
+    this.eventTimer = null;
+    this.bannerHideTimer = null;
+
+    this.onShiftLeave = this.onShiftLeave.bind(this);
+    this.onStateChanged = this.onStateChanged.bind(this);
+    this.onAutoChange = this.onAutoChange.bind(this);
+    this.onViewportChange = this.onViewportChange.bind(this);
+    this.onResize = this.onResize.bind(this);
+  }
+
+  init() {
+    hydrateIcons(document);
+    this.setupAuthors();
+    this.bindEvents();
+    this.bindEngineEvents();
+    this.bindPointerControl();
+    this.setMode('idle');
+    this.refreshAll();
+    this.syncPanelForViewport();
+    this.enterSession();
+    this.startLoop();
+  }
+
+  setupAuthors() {
+    document.title = DESIGN.APP_TITLE;
+    const brandTitle = document.getElementById('brandTitle');
+    if (brandTitle) brandTitle.textContent = DESIGN.APP_SHORT_TITLE;
+    document.querySelectorAll('[data-author-link], #authorLink').forEach((link) => {
+      link.textContent = DESIGN.AUTHOR.name;
+      link.href = DESIGN.AUTHOR.url;
+    });
+  }
+
+  bindEngineEvents() {
+    this.engine.addEventListener('shift-start', (event) => this.onShiftStart(event.detail));
+    this.engine.addEventListener('shift-event', (event) => this.onShiftEvent(event.detail));
+    this.engine.addEventListener('round-start', (event) => this.onRoundStart(event.detail));
+    this.engine.addEventListener('attempt', (event) => this.onAttempt(event.detail));
+    this.engine.addEventListener('shift-end', (event) => this.onShiftEnd(event.detail));
+    this.engine.addEventListener('shift-leave', this.onShiftLeave);
+    this.engine.addEventListener('state-changed', this.onStateChanged);
+    this.engine.addEventListener('auto-change', this.onAutoChange);
+  }
+
+  bindEvents() {
+    this.tabs.forEach((tabButton) => {
+      tabButton.addEventListener('click', () => {
+        if (this.mode !== 'idle') return;
+        const tab = tabButton.dataset.tab;
+        if (tab === this.activeTab) return;
+        this.ensureAudio();
+        this.audio.play('click');
+        this.setActiveTab(tab, true);
+      });
+    });
+
+    this.tabView.addEventListener('click', (event) => {
+      const sceneCard = event.target.closest('.scene-card');
+      if (sceneCard) {
+        this.handleSceneClick(sceneCard.dataset.sceneId);
+        return;
+      }
+      const roleCard = event.target.closest('.role-card');
+      if (roleCard) {
+        this.handleRoleClick(roleCard.dataset.roleId);
+        return;
+      }
+      const buyButton = event.target.closest('[data-buy-upgrade]');
+      if (buyButton) {
+        this.handleBuy(buyButton.dataset.buyUpgrade);
+      }
+    });
+
+    this.startBtn.addEventListener('click', () => {
+      if (this.engine.phase !== PHASES.IDLE) return;
+      this.ensureAudio();
+      const auto = Boolean(this.state.data.autoEnabled && isAutoUnlocked(this.state.data));
+      this.startBtn.blur();
+      this.engine.startShift({ fromAuto: auto });
+    });
+
+    this.autoToggle.addEventListener('click', () => this.handleAutoToggle());
+
+    this.takeoverBtn.addEventListener('click', () => {
+      this.takeoverBtn.blur();
+      if (!this.engine.isAutoControlling()) return;
+      this.ensureAudio();
+      this.audio.play('toggle');
+      this.engine.takeOverActiveShift();
+      this.resetPointerState();
+      this.showToast('已接管,看准尾号直接按住袋子', 'info');
+    });
+
+    this.cashOutBtn.addEventListener('click', (event) => {
+      event.stopPropagation();
+      if (!this.engine.isShiftActive()) return;
+      this.ensureAudio();
+      this.audio.play('click');
+      this.resetPointerState();
+      if (this.engine.isAutoControlling()) this.engine.stopAuto('cash-out');
+      this.engine.finishEarly();
+      this.cashOutBtn.blur();
+    });
+
+    this.panelBtn.addEventListener('click', () => {
+      this.ensureAudio();
+      this.openPanel();
+      this.panelBtn.blur();
+    });
+    this.panelCloseBtn.addEventListener('click', () => {
+      this.audio.play('click');
+      this.closePanel();
+    });
+    this.sheetBackdrop.addEventListener('click', () => this.closePanel());
+
+    this.soundBtn.addEventListener('click', () => {
+      const next = !this.state.data.soundOn;
+      this.state.setSoundOn(next);
+      this.audio.setEnabled(next);
+      this.updateSoundButton();
+      if (next) {
+        this.audio.unlock();
+        this.audio.play('toggle');
+      }
+      this.soundBtn.blur();
+    });
+
+    this.helpBtn.addEventListener('click', () => this.openHelp());
+    this.helpBtn.addEventListener('pointerdown', (event) => event.stopPropagation());
+
+    window.addEventListener('blur', () => this.onWindowBlur());
+    document.addEventListener('visibilitychange', () => {
+      if (document.hidden) {
+        this.resetPointerState();
+        this.state.save();
+      }
+    });
+    window.addEventListener('beforeunload', () => this.state.save());
+    window.addEventListener('resize', this.onResize);
+    if (typeof this.mobileQuery.addEventListener === 'function') {
+      this.mobileQuery.addEventListener('change', this.onViewportChange);
+    }
+
+    const firstGesture = () => {
+      if (this.audio.enabled) this.audio.unlock();
+      window.removeEventListener('pointerdown', firstGesture);
+      window.removeEventListener('keydown', firstGesture);
+    };
+    window.addEventListener('pointerdown', firstGesture, { passive: true });
+    window.addEventListener('keydown', firstGesture);
+    this.bindKeyboardLook();
+  }
+
+  ensureAudio() {
+    if (this.audio.enabled) this.audio.unlock();
+  }
+
+  /* 设置抽屉: 手机端由底部滑出,桌面端常驻 */
+  onViewportChange() {
+    this.syncPanelForViewport();
+  }
+
+  onResize() {
+    this.syncPanelForViewport();
+  }
+
+  applyPanelState() {
+    const hidden = this.mobileQuery.matches && !this.panelOpen;
+    this.app.classList.toggle('panel-open', this.panelOpen);
+    this.panelBtn.setAttribute('aria-expanded', String(this.panelOpen));
+    this.sidePanel.inert = hidden;
+    if (hidden) this.sidePanel.setAttribute('aria-hidden', 'true');
+    else this.sidePanel.removeAttribute('aria-hidden');
+  }
+
+  syncPanelForViewport() {
+    if (!this.mobileQuery.matches && this.panelOpen) {
+      this.panelOpen = false;
+    }
+    this.applyPanelState();
+  }
+
+  openPanel({ silent = false } = {}) {
+    if (this.mode !== 'idle' || this.panelOpen) return;
+    if (!this.mobileQuery.matches) return;
+    this.panelOpen = true;
+    this.applyPanelState();
+    if (!silent) this.audio.play('click');
+    this.panelCloseBtn.focus({ preventScroll: true });
+  }
+
+  closePanel({ restoreFocus = true } = {}) {
+    if (!this.panelOpen) return;
+    this.panelOpen = false;
+    this.applyPanelState();
+    if (restoreFocus && this.mobileQuery.matches) {
+      this.panelBtn.focus({ preventScroll: true });
+    }
+  }
+
+  /* 指针交互: 按住袋子直接拿,拖空白处转头; 悬停或数字键可看小票 */
+  bindPointerControl() {
+    const canvas = this.canvas;
+    if (!canvas) return;
+    canvas.addEventListener('pointerdown', (event) => {
+      if (event.pointerType === 'mouse' && event.button !== 0) return;
+      if (this.modalOpen || this.pauseGameplay || this.panelOpen) return;
+      if (this.mode !== 'shifting') return;
+      event.preventDefault();
+      this.ensureAudio();
+      const point = this.localPoint(event);
+      const ready = this.engine.phase === PHASES.READY && !this.engine.isAutoControlling();
+      let pick = null;
+      if (ready && this.world && this.engine.round) pick = this.world.pickAt(point.x, point.y);
+      try {
+        canvas.setPointerCapture(event.pointerId);
+      } catch {
+        /* 指针捕获不可用时仍按普通事件处理 */
+      }
+      this.pointer = {
+        id: event.pointerId,
+        mode: pick && pick.bagId ? 'hold' : 'drag',
+        startX: event.clientX,
+        startY: event.clientY,
+        lastX: event.clientX,
+        lastY: event.clientY
+      };
+      if (this.pointer.mode === 'hold') {
+        this.keyBag = null;
+        this.startHold(pick.bagId, pick.part);
+      } else {
+        this.hoverBag = null;
+        this.keyBag = null;
+        this.releaseHold();
+        this.syncFocus();
+      }
+      this.updateCursor();
+    });
+
+    canvas.addEventListener('pointermove', (event) => {
+      if (this.pointer && this.pointer.id === event.pointerId) {
+        const pointer = this.pointer;
+        const dx = event.clientX - pointer.lastX;
+        const dy = event.clientY - pointer.lastY;
+        pointer.lastX = event.clientX;
+        pointer.lastY = event.clientY;
+        if (pointer.mode === 'hold' && this.holdBag) {
+          const moved = Math.hypot(event.clientX - pointer.startX, event.clientY - pointer.startY);
+          if (moved > DRAG_CANCEL_PX) {
+            this.releaseHold();
+            pointer.mode = 'drag';
+          } else if (this.world && this.engine.phase === PHASES.READY) {
+            const point = this.localPoint(event);
+            const pick = this.world.pickAt(point.x, point.y);
+            if (pick && pick.bagId === this.holdBag.bagId && pick.part !== this.holdBag.part) {
+              this.holdBag.part = pick.part;
+            }
+          }
+        } else if (pointer.mode === 'drag') {
+          this.nudgeLook(dx * -DRAG_LOOK_X, dy * -DRAG_LOOK_Y);
+        }
+        return;
+      }
+      if (event.pointerType === 'mouse') this.updateHover(event);
+    });
+
+    const endPointer = (event) => {
+      if (!this.pointer || this.pointer.id !== event.pointerId) return;
+      this.pointer = null;
+      this.releaseHold();
+      if (event.pointerType === 'mouse' && event.type !== 'pointercancel') this.updateHover(event);
+      this.updateCursor();
+    };
+    canvas.addEventListener('pointerup', endPointer);
+    canvas.addEventListener('pointercancel', endPointer);
+    canvas.addEventListener('lostpointercapture', endPointer);
+    canvas.addEventListener('pointerleave', (event) => {
+      if (event.pointerType !== 'mouse' || this.pointer) return;
+      this.hoverBag = null;
+      this.syncFocus();
+      this.updateCursor();
+    });
+    canvas.addEventListener('contextmenu', (event) => event.preventDefault());
+  }
+
+  localPoint(event) {
+    const rect = this.canvas.getBoundingClientRect();
+    return { x: event.clientX - rect.left, y: event.clientY - rect.top };
+  }
+
+  updateHover(event) {
+    if (this.modalOpen || this.pauseGameplay || this.panelOpen || this.mode !== 'shifting') {
+      this.hoverBag = null;
+      return;
+    }
+    const ready = this.engine.phase === PHASES.READY && !this.engine.isAutoControlling();
+    if (!ready || !this.world) {
+      this.hoverBag = null;
+      this.syncFocus();
+      return;
+    }
+    const point = this.localPoint(event);
+    const pick = this.world.pickAt(point.x, point.y);
+    if (pick.bagId) {
+      this.keyBag = null;
+      this.hoverBag = pick;
+    } else {
+      this.hoverBag = null;
+    }
+    this.syncFocus();
+    this.updateCursor();
+  }
+
+  updateCursor() {
+    if (!this.canvas) return;
+    let cursor = 'default';
+    if (this.mode === 'shifting') {
+      if ((this.pointer && this.pointer.mode === 'drag') || this.holdBag) cursor = 'grabbing';
+      else if (this.hoverBag && this.hoverBag.bagId) cursor = 'pointer';
+      else cursor = 'grab';
+    }
+    this.canvas.style.cursor = cursor;
+  }
+
+  startHold(bagId, part = 'bag') {
+    if (this.engine.isAutoControlling() || this.engine.phase !== PHASES.READY) return;
+    this.holdBag = { bagId, part: part === 'seal' ? 'seal' : 'bag' };
+    this.hoverBag = { bagId, part: this.holdBag.part };
+    this.syncControl();
+    this.syncFocus();
+    this.updateCursor();
+  }
+
+  releaseHold() {
+    if (!this.holdBag) return;
+    this.holdBag = null;
+    this.engine.setControl({ holding: false, bagId: null, part: 'bag' });
+    this.syncFocus();
+    this.updateCursor();
+  }
+
+  resetPointerState() {
+    this.pointer = null;
+    this.holdBag = null;
+    this.hoverBag = null;
+    this.keyBag = null;
+    this.lookKeys.clear();
+    this.engine.setControl({ holding: false, bagId: null, part: 'bag' });
+    this.syncFocus();
+    this.updateCursor();
+  }
+
+  syncFocus() {
+    if (!this.world) return;
+    const round = this.engine.round;
+    const progress = round && this.engine.phase === PHASES.READY ? round.holdProgress : 0;
+    const held = this.holdBag;
+    const inspect = held || this.hoverBag || this.keyBag;
+    this.world.setFocus({
+      hoverBagId: inspect ? inspect.bagId : null,
+      heldBagId: held ? held.bagId : null,
+      progress
+    });
+  }
+
+  bindKeyboardLook() {
+    window.addEventListener('keydown', (event) => this.onKeyDown(event));
+    window.addEventListener('keyup', (event) => this.onKeyUp(event));
+  }
+
+  nudgeLook(deltaYaw, deltaPitch) {
+    if (this.modalOpen || this.pauseGameplay || this.panelOpen) return;
+    if (this.mode !== 'shifting') return;
+    this.lookTarget.yaw = clamp(this.lookTarget.yaw + deltaYaw, -LOOK_YAW_RAD, LOOK_YAW_RAD);
+    this.lookTarget.pitch = clamp(this.lookTarget.pitch + deltaPitch, -LOOK_DOWN_RAD, LOOK_UP_RAD);
+    if (this.world) this.world.setLook(this.lookTarget.yaw, this.lookTarget.pitch);
+  }
+
+  resetLook() {
+    this.lookTarget.yaw = 0;
+    this.lookTarget.pitch = 0;
+    if (this.world) {
+      this.world.resetLook();
+      this.world.setLook(0, 0);
+    }
+  }
+
+  onWindowBlur() {
+    this.resetPointerState();
+  }
+
+  onKeyDown(event) {
+    if (event.code === 'Escape') {
+      if (this.modalOpen && this.modalType === 'help') {
+        this.closeHelp();
+        return;
+      }
+      if (this.panelOpen) this.closePanel();
+      return;
+    }
+    if (this.modalOpen || this.pauseGameplay || this.panelOpen) return;
+    const tag = event.target && event.target.tagName;
+    if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
+
+    if (event.code === 'Space') {
+      if (!this.engine.sessionActive) return;
+      if (this.engine.phase === PHASES.READY) {
+        event.preventDefault();
+        if (event.repeat) return;
+        if (this.engine.isAutoControlling()) {
+          this.takeOverFromAuto();
+          return;
+        }
+        if (this.holdBag) return;
+        const focus = this.hoverBag || this.keyBag;
+        if (focus && focus.bagId) {
+          this.ensureAudio();
+          this.startHold(focus.bagId, focus.part || 'bag');
+        } else {
+          this.showToast('先把鼠标移到袋子上,或按 1 / 2 / 3 选中袋子', 'info');
+        }
+      } else if (this.engine.isShiftActive()) {
+        event.preventDefault();
+      }
+      return;
+    }
+    if (event.code === 'Digit1' || event.code === 'Digit2' || event.code === 'Digit3'
+      || event.code === 'Numpad1' || event.code === 'Numpad2' || event.code === 'Numpad3') {
+      if (this.mode !== 'shifting' || this.engine.phase !== PHASES.READY || this.engine.isAutoControlling()) {
+        return;
+      }
+      const digit = Number(event.code.slice(-1));
+      if (digit >= 1 && digit <= 3) {
+        event.preventDefault();
+        this.keyBag = { bagId: digit, part: 'bag' };
+        this.hoverBag = null;
+        this.syncFocus();
+      }
+      return;
+    }
+
+    if (LOOK_KEY_CODES.has(event.code)) {
+      if (!this.engine.isShiftActive()) return;
+      event.preventDefault();
+      this.lookKeys.add(event.code);
+    }
+  }
+
+  onKeyUp(event) {
+    if (event.code === 'Space') {
+      if (this.pointer && this.pointer.mode === 'hold') return;
+      this.releaseHold();
+      return;
+    }
+    if (LOOK_KEY_CODES.has(event.code)) {
+      this.lookKeys.delete(event.code);
+    }
+  }
+
+  takeOverFromAuto() {
+    if (!this.engine.isAutoControlling()) return;
+    this.audio.play('toggle');
+    this.engine.takeOverActiveShift();
+    this.resetPointerState();
+    this.showToast('已接管,看准尾号直接按住袋子', 'info');
+  }
+
+  /* 引擎事件 */
+  onShiftStart(detail) {
+    this.closeModal();
+    if (detail.mods && this.world) {
+      if (this.world.currentId !== detail.mods.scene.id) {
+        this.world.setTheme(detail.mods.scene.id);
+      }
+      this.world.setWindow(detail.mods.windowMult);
+      this.world.clearRound();
+      this.world.setWatcher(null);
+      this.world.setDanger(0, false);
+    }
+    this.lastWatcherState = null;
+    this.lastChipWatcher = '';
+    this.lastOrderText = '';
+    this.lastSealHidden = null;
+    this.lastRiskHidden = null;
+    this.resetPointerState();
+    this.lookKeys.clear();
+    this.resetLook();
+    this.hideEventBanner();
+    this.clearHint();
+    this.lastOverlayLevel = -1;
+    this.lastLoupeKey = '';
+    this.lastHoldPct = -1;
+    this.lastRingBag = null;
+    this.tagLoupe.hidden = true;
+    this.holdRing.hidden = true;
+    this.setMode('shifting');
+    this.updateHud();
+    this.updateActionButtons();
+    this.audio.play('start');
+  }
+
+  onRoundStart(snapshot) {
+    const round = snapshot.round;
+    if (!round) return;
+    this.holdBag = null;
+    this.hoverBag = null;
+    this.keyBag = null;
+    this.pointer = null;
+    this.engine.setControl({ holding: false, bagId: null, part: 'bag' });
+    this.lastLoupeKey = '';
+    this.lastRingBag = null;
+    this.lastHoldPct = -1;
+    this.tagLoupe.hidden = true;
+    this.holdRing.hidden = true;
+    if (this.world) {
+      this.world.showRound(round);
+      this.syncFocus();
+    }
+    this.clearHint();
+    this.stageFlash.className = 'stage-flash';
+    this.updateHud();
+    this.updateActionButtons();
+  }
+
+  onShiftEvent(detail) {
+    if (!detail) return;
+    this.showEventBanner(detail);
+  }
+
+  onAttempt(result) {
+    const anchorBag = result.pickedBagId || result.targetBagId;
+    const anchor = this.world ? this.world.projectBag(anchorBag, 0.44) : null;
+    if (this.world) {
+      this.world.playResult(result);
+      this.world.setDanger(result.alert / result.alertMax, result.alert > 0);
+    }
+    this.resetPointerState();
+    this.lastLoupeKey = '';
+    this.lastRingBag = null;
+    this.tagLoupe.hidden = true;
+    this.holdRing.hidden = true;
+
+    if (result.type === 'crit') {
+      this.audio.play('crit');
+      this.flashStage('crit');
+      this.spawnFloat(`暴击 +${formatExact(result.gain)}`, 'crit', anchor);
+    } else if (result.type === 'hit') {
+      this.audio.play('hit');
+      this.flashStage('hit');
+      this.spawnFloat(`+${formatExact(result.gain)}`, 'hit', anchor);
+    } else {
+      const label = missLabel(result);
+      this.audio.play('miss');
+      this.flashStage('miss');
+      const alertNote = result.alertDelta > 0 ? ` · 警戒 +${result.alertDelta}` : '';
+      this.spawnFloat(`${label}${alertNote}`, 'miss', anchor);
+    }
+
+    this.updateWallet();
+    this.updateHud();
+    this.updateActionButtons();
+  }
+
+  onShiftEnd(summary) {
+    this.setMode('summary');
+    this.lookKeys.clear();
+    this.clearHint();
+    if (this.world) {
+      this.world.clearRound();
+      this.world.setWatcher(null);
+      this.world.setDanger(0, false);
+    }
+    this.lastWatcherState = null;
+    if (summary.caught) {
+      if (this.world) this.world.playCaught();
+      this.audio.play('caught');
+      this.flashStage('caught');
+    } else {
+      this.audio.play('summary');
+    }
+    this.showSummary(summary);
+  }
+
+  onShiftLeave() {
+    this.closeModal();
+    this.hideEventBanner();
+    this.clearHint();
+    this.resetPointerState();
+    this.lookKeys.clear();
+    if (this.world) {
+      this.world.clearRound();
+      this.world.setWatcher(null);
+      this.world.setDanger(0, false);
+    }
+    this.lastWatcherState = null;
+    this.setMode('idle');
+    this.refreshAll();
+  }
+
+  onStateChanged() {
+    this.updateWallet();
+    const newly = this.checkUnlocks();
+    if (this.mode === 'idle') {
+      this.updateIdleBar();
+      if (newly.length > 0 && this.activeTab === 'scenes') {
+        this.renderActiveTab();
+      }
+    }
+  }
+
+  onAutoChange() {
+    this.updateIdleBar();
+    if (this.mode === 'shifting') {
+      this.updateHud();
+      this.updateActionButtons();
+    }
+  }
+
+  /* 主循环: 世界更新 -> 写入控制状态 -> 引擎更新 -> 实时 HUD */
+  startLoop() {
+    let last = performance.now();
+    const frame = (now) => {
+      const dt = Math.min(100, Math.max(0, now - last));
+      last = now;
+      const running = this.engine.sessionActive && !this.pauseGameplay;
+
+      if (running && this.mode === 'shifting') {
+        this.updateLookKeys(dt);
+      }
+      if (this.world) this.world.update(dt / 1000);
+
+      if (running) {
+        if (this.mode === 'shifting') this.syncControl();
+        this.engine.update(dt);
+      }
+      if (this.mode === 'shifting') this.syncLive();
+
+      if (this.world) this.world.render();
+      this.rafId = window.requestAnimationFrame(frame);
+    };
+    this.rafId = window.requestAnimationFrame(frame);
+  }
+
+  updateLookKeys(dt) {
+    if (this.lookKeys.size === 0) return;
+    let yawDir = 0;
+    let pitchDir = 0;
+    if (this.lookKeys.has('ArrowLeft') || this.lookKeys.has('KeyA')) yawDir += 1;
+    if (this.lookKeys.has('ArrowRight') || this.lookKeys.has('KeyD')) yawDir -= 1;
+    if (this.lookKeys.has('ArrowUp') || this.lookKeys.has('KeyW')) pitchDir += 1;
+    if (this.lookKeys.has('ArrowDown') || this.lookKeys.has('KeyS')) pitchDir -= 1;
+    if (yawDir === 0 && pitchDir === 0) return;
+    const seconds = dt / 1000;
+    this.nudgeLook(yawDir * KEY_LOOK_YAW * seconds, pitchDir * KEY_LOOK_PITCH * seconds);
+  }
+
+  syncControl() {
+    const ready = this.engine.phase === PHASES.READY;
+    const auto = this.engine.isAutoControlling();
+    const held = this.holdBag;
+    const holding = Boolean(ready && !auto && held && held.bagId);
+    this.lastAim = {
+      bagId: holding ? held.bagId : null,
+      part: holding ? held.part : 'bag'
+    };
+    this.engine.setControl({
+      holding,
+      bagId: holding ? held.bagId : null,
+      part: holding ? held.part : 'bag'
+    });
+  }
+
+  syncLive() {
+    const snapshot = this.engine.getSnapshot();
+    const ready = snapshot.phase === PHASES.READY;
+    const round = snapshot.round;
+    const shift = snapshot.shift;
+    const auto = snapshot.autoControlling;
+    const watcherState = ready && round ? round.watcher.state : 'safe';
+
+    if (shift) {
+      if (round) {
+        const orderText = `${round.targetBagId} 号袋 · 尾号 ${round.targetTail}`;
+        if (orderText !== this.lastOrderText) {
+          this.lastOrderText = orderText;
+          this.orderTarget.textContent = orderText;
+        }
+        const sealHidden = !round.hasGoldenSeal;
+        if (sealHidden !== this.lastSealHidden) {
+          this.lastSealHidden = sealHidden;
+          this.orderSeal.hidden = sealHidden;
+        }
+      } else {
+        if (this.lastOrderText !== '准备中') {
+          this.lastOrderText = '准备中';
+          this.orderTarget.textContent = '准备中';
+        }
+        if (this.lastSealHidden !== true) {
+          this.lastSealHidden = true;
+          this.orderSeal.hidden = true;
+        }
+      }
+
+      const riskOn = shift.risk > 0;
+      if (riskOn !== this.lastRiskHidden) {
+        this.lastRiskHidden = riskOn;
+        this.riskChip.hidden = !riskOn;
+      }
+      if (riskOn) {
+        const riskText = `严查中 · 剩 ${shift.riskOrders} 单`;
+        if (this.riskText.textContent !== riskText) this.riskText.textContent = riskText;
+      }
+    }
+
+    if (watcherState !== this.lastChipWatcher) {
+      this.lastChipWatcher = watcherState;
+      this.watcherChip.className = `status-chip watcher-chip is-${watcherState}`;
+      this.watcherText.textContent = WATCHER_TEXT[watcherState] || WATCHER_TEXT.safe;
+    }
+
+    const nextWatcher = ready && round ? watcherState : null;
+    if (nextWatcher !== this.lastWatcherState) {
+      this.lastWatcherState = nextWatcher;
+      if (this.world) this.world.setWatcher(nextWatcher);
+    }
+
+    const alertRatio = shift ? shift.alert / shift.maxAlert : 0;
+    if (this.world) {
+      this.world.setDanger(alertRatio, Boolean(shift && shift.alert > 0 && ready));
+    }
+    const level = ready ? alertRatio * 0.28 : 0;
+    const rounded = Math.round(level * 100) / 100;
+    if (rounded !== this.lastOverlayLevel) {
+      this.lastOverlayLevel = rounded;
+      this.dangerOverlay.style.opacity = String(rounded);
+    }
+
+    this.updatePickGuide({ ready, round, auto, watcherState });
+    this.updateActionButtons();
+  }
+
+  updatePickGuide({ ready, round, auto, watcherState }) {
+    this.updateLoupe({ ready, round, auto });
+    this.updateHoldRing({ ready, round, auto });
+
+    if (!ready || !round || auto) {
+      this.setHint('', '');
+      return;
+    }
+    const held = this.holdBag;
+    const inspect = held || this.hoverBag || this.keyBag;
+    const targetId = round.targetBagId;
+    let hint = '';
+    let tone = '';
+    if (watcherState === 'look') {
+      hint = '正被盯着,先停手等他转回去';
+      tone = 'danger';
+    } else if (held) {
+      if (held.bagId !== targetId) {
+        hint = `拿错了,${targetId} 号袋才是这单目标`;
+        tone = 'danger';
+      } else if (held.part === 'seal' && round.hasGoldenSeal) {
+        hint = '封签对上了,按住别松手取暴击';
+        tone = 'good';
+      } else {
+        hint = '按住别松手,进度走满就拿到';
+        tone = '';
+      }
+    } else if (!inspect || !inspect.bagId) {
+      hint = '按住目标袋拿外卖,拖空白处转头';
+      tone = '';
+    } else if (inspect.bagId !== targetId) {
+      hint = `${inspect.bagId} 号袋不是这单目标`;
+      tone = '';
+    } else if (round.hasGoldenSeal) {
+      if (inspect.part === 'seal') {
+        hint = '封签对上了,按住可取暴击';
+        tone = 'good';
+      } else {
+        hint = '袋号对上了,按住封签可拿暴击';
+        tone = 'good';
+      }
+    } else {
+      hint = '袋号对上了,按住取餐';
+      tone = 'good';
+    }
+    this.setHint(hint, tone);
+  }
+
+  updateLoupe({ ready, round, auto }) {
+    const inspect = ready && round && !auto ? (this.holdBag || this.hoverBag || this.keyBag) : null;
+    const bag = inspect && inspect.bagId && round.bags ? round.bags[inspect.bagId - 1] : null;
+    if (!bag) {
+      if (this.lastLoupeKey !== '') {
+        this.lastLoupeKey = '';
+        this.tagLoupe.hidden = true;
+      }
+      return;
+    }
+    const match = bag.id === round.targetBagId;
+    const key = `${bag.id}|${bag.platform}|${bag.tail}|${match ? 'm' : 'w'}|${inspect.part === 'seal' ? 's' : 'b'}`;
+    if (key === this.lastLoupeKey) return;
+    this.lastLoupeKey = key;
+    this.tagLoupe.hidden = false;
+    this.tagLoupe.className = `tag-loupe ${match ? 'is-match' : 'is-wrong'}${inspect.part === 'seal' ? ' is-seal' : ''}`;
+    this.tagLoupe.dataset.platform = bag.platform;
+    this.loupeBag.textContent = `${bag.id} 号袋`;
+    this.loupePlatform.textContent = bag.platform;
+    this.loupeTail.textContent = String(bag.tail);
+  }
+
+  updateHoldRing({ ready, round, auto }) {
+    const held = this.holdBag;
+    const show = Boolean(ready && round && !auto && held && held.bagId);
+    if (!show) {
+      if (this.lastRingBag !== null) {
+        this.lastRingBag = null;
+        this.holdRing.hidden = true;
+        this.updateHoldRingProgress(0);
+      }
+      return;
+    }
+    this.lastRingBag = held.bagId;
+    this.holdRing.hidden = false;
+    if (this.world) {
+      const anchor = this.world.projectBag(held.bagId, 0.1);
+      if (anchor) {
+        this.holdRing.style.left = `${anchor.x.toFixed(1)}px`;
+        this.holdRing.style.top = `${anchor.y.toFixed(1)}px`;
+      }
+    }
+    this.updateHoldRingProgress(round.holdProgress || 0);
+  }
+
+  updateHoldRingProgress(progress) {
+    const pct = Math.round(clamp(progress, 0, 1) * 200);
+    if (pct === this.lastHoldPct) return;
+    this.lastHoldPct = pct;
+    const offset = HOLD_RING_CIRCUMFERENCE * (1 - pct / 200);
+    this.holdRingProgress.style.strokeDashoffset = offset.toFixed(2);
+  }
+
+  setHint(text, tone) {
+    if (text === this.hintText && tone === this.hintTone) return;
+    this.hintText = text;
+    this.hintTone = tone;
+    if (!text) {
+      this.aimHint.hidden = true;
+      this.aimHint.textContent = '';
+      this.aimHint.className = 'aim-hint';
+      return;
+    }
+    this.aimHint.hidden = false;
+    this.aimHint.textContent = text;
+    this.aimHint.className = tone ? `aim-hint is-${tone}` : 'aim-hint';
+  }
+
+  clearHint() {
+    this.setHint('', '');
+  }
+
+  updateActionButtons() {
+    const snapshot = this.engine.getSnapshot();
+    const auto = snapshot.autoControlling;
+    const showTakeover = Boolean(snapshot.active && auto);
+    if (showTakeover !== this.lastTakeoverHidden) {
+      this.lastTakeoverHidden = showTakeover;
+      this.takeoverBtn.hidden = !showTakeover;
+    }
+    const cashLabel = auto ? '停止代班' : '收工结算';
+    if (cashLabel !== this.lastCashLabel) {
+      this.lastCashLabel = cashLabel;
+      this.cashOutBtn.textContent = cashLabel;
+    }
+    const cashDisabled = !snapshot.active;
+    if (cashDisabled !== this.lastCashDisabled) {
+      this.lastCashDisabled = cashDisabled;
+      this.cashOutBtn.disabled = cashDisabled;
+    }
+  }
+
+  showEventBanner(detail) {
+    const tone = detail.tone || 'warn';
+    if (this.bannerHideTimer) {
+      window.clearTimeout(this.bannerHideTimer);
+      this.bannerHideTimer = null;
+    }
+    this.eventBanner.hidden = false;
+    this.eventBanner.dataset.tone = tone;
+    this.eventIcon.innerHTML = icon(tone === 'good' ? 'catMark' : 'alert');
+    this.eventTitle.textContent = detail.title || '';
+    this.eventText.textContent = detail.text || '';
+    this.eventBanner.classList.remove('is-show');
+    void this.eventBanner.offsetWidth;
+    this.eventBanner.classList.add('is-show');
+    if (this.eventTimer) window.clearTimeout(this.eventTimer);
+    this.eventTimer = window.setTimeout(() => this.hideEventBanner(), tone === 'danger' ? 3800 : 3300);
+    this.audio.play(tone === 'good' ? 'event' : 'warn');
+  }
+
+  hideEventBanner() {
+    if (this.eventTimer) {
+      window.clearTimeout(this.eventTimer);
+      this.eventTimer = null;
+    }
+    this.eventBanner.classList.remove('is-show');
+    if (this.bannerHideTimer) window.clearTimeout(this.bannerHideTimer);
+    this.bannerHideTimer = window.setTimeout(() => {
+      this.bannerHideTimer = null;
+      if (!this.eventBanner.classList.contains('is-show')) this.eventBanner.hidden = true;
+    }, 260);
+  }
+
+  /* 顶部与侧栏基础展示 */
+  setMode(mode) {
+    this.mode = mode;
+    this.app.dataset.mode = mode;
+    const shifting = mode === 'shifting';
+    const busy = shifting || mode === 'summary';
+    if (busy) this.closePanel({ restoreFocus: false });
+    this.shiftHud.hidden = !shifting;
+    this.idleBar.hidden = mode !== 'idle';
+    this.shiftLock.hidden = !busy;
+    this.tabView.hidden = busy;
+    this.tabs.forEach((tabButton) => {
+      tabButton.disabled = busy;
+    });
+    if (!shifting) {
+      this.resetPointerState();
+      this.clearHint();
+      this.tagLoupe.hidden = true;
+      this.lastLoupeKey = '';
+      this.holdRing.hidden = true;
+      this.lastRingBag = null;
+      this.updateHoldRingProgress(0);
+      this.dangerOverlay.style.opacity = '0';
+      this.lastOverlayLevel = -1;
+      this.takeoverBtn.hidden = true;
+      this.lastTakeoverHidden = false;
+      if (mode === 'summary') {
+        this.takeoverBtn.blur();
+        this.cashOutBtn.blur();
+      }
+    }
+  }
+
+  refreshAll() {
+    this.updateWallet();
+    this.updateTabsUI();
+    this.updateStageBadge();
+    this.updateSoundButton();
+    this.updateIdleBar();
+    if (this.mode === 'idle') {
+      this.renderActiveTab();
+    } else {
+      this.updateHud();
+      this.updateActionButtons();
+    }
+  }
+
+  updateWallet() {
+    const data = this.state.data;
+    const text = formatNumber(data.wallet);
+    this.walletValue.textContent = text;
+    this.mobileWalletValue.textContent = text;
+    if (data.wallet > this.lastWallet) {
+      this.walletCard.classList.remove('is-bump');
+      void this.walletCard.offsetWidth;
+      this.walletCard.classList.add('is-bump');
+    }
+    this.lastWallet = data.wallet;
+
+    const info = getNextUnlockInfo(data);
+    if (info) {
+      const percent = Math.round(info.progress * 100);
+      this.progressLabel.textContent = `下一档口 · ${info.scene.name}`;
+      this.progressValue.textContent = `${formatNumber(info.current)} / ${formatNumber(info.target)}`;
+      this.progressBar.style.width = `${Math.max(3, percent)}%`;
+      this.progressTrack.setAttribute('aria-valuenow', String(percent));
+      this.progressTrack.classList.remove('is-complete');
+    } else {
+      this.progressLabel.textContent = '全部档口已解锁';
+      this.progressValue.textContent = '';
+      this.progressBar.style.width = '100%';
+      this.progressTrack.setAttribute('aria-valuenow', '100');
+      this.progressTrack.classList.add('is-complete');
+    }
+  }
+
+  updateTabsUI() {
+    this.tabs.forEach((tabButton) => {
+      const active = tabButton.dataset.tab === this.activeTab;
+      tabButton.classList.toggle('is-active', active);
+      tabButton.setAttribute('aria-selected', String(active));
+    });
+  }
+
+  updateStageBadge() {
+    const scene = SCENE_MAP[this.state.data.sceneId] || SCENES[0];
+    this.stageSceneName.textContent = scene.name;
+    this.app.style.setProperty('--scene-accent', scene.accent);
+    this.app.style.setProperty('--scene-accent-2', scene.accent2);
+    if (this.world && this.world.currentId !== scene.id) {
+      this.world.setTheme(scene.id);
+    }
+  }
+
+  updateSoundButton() {
+    const enabled = Boolean(this.state.data.soundOn);
+    this.soundBtn.innerHTML = icon(enabled ? 'volume' : 'mute');
+    this.soundBtn.classList.toggle('is-off', !enabled);
+    this.soundBtn.setAttribute('aria-label', enabled ? '关闭声音与音乐' : '开启声音与音乐');
+    this.soundBtn.setAttribute('aria-pressed', String(enabled));
+  }
+
+  updateIdleBar() {
+    const mods = getModifiers(this.state.data);
+    const autoOn = Boolean(this.state.data.autoEnabled && mods.autoUnlocked);
+    this.startBtnLabel.textContent = autoOn ? '开始代班' : '开始蹲点';
+    this.autoToggle.classList.toggle('is-on', autoOn);
+    this.autoToggle.classList.toggle('is-locked', !mods.autoUnlocked);
+    this.autoToggle.setAttribute('aria-pressed', String(autoOn));
+    this.autoToggleText.textContent = '自动代班';
+    if (!mods.autoUnlocked) {
+      this.autoToggle.setAttribute('aria-label', '自动代班未解锁,点击前往强化');
+    } else {
+      this.autoToggle.setAttribute('aria-label', autoOn ? '关闭自动代班' : '开启自动代班');
+    }
+  }
+
+  updateHud() {
+    const snapshot = this.engine.getSnapshot();
+    const shift = snapshot.shift;
+    if (!shift) return;
+    const mods = shift.mods;
+    this.hudEarned.textContent = formatExact(shift.earned);
+    this.hudCombo.textContent = `×${shift.combo}`;
+    this.hudComboBonus.textContent = `+${(shift.combo * mods.comboStep * 100).toFixed(1)}%`;
+    this.hudProgress.textContent = `${shift.attemptsDone} / ${shift.attempts}`;
+    this.alertPips.innerHTML = this.buildPips(shift.alert, shift.maxAlert);
+    this.alertPips.setAttribute('aria-label', `警戒 ${shift.alert} / ${shift.maxAlert}`);
+    this.hudAlertChip.classList.toggle('is-danger', shift.alert >= shift.maxAlert - 1);
+  }
+
+  buildPips(alert, maxAlert) {
+    const pips = [];
+    for (let i = 0; i < maxAlert; i += 1) {
+      const classes = ['pip'];
+      if (i < alert) classes.push('is-on');
+      if (i === maxAlert - 1) classes.push('is-last');
+      pips.push(`<span class="${classes.join(' ')}"></span>`);
+    }
+    return pips.join('');
+  }
+
+  /* 侧栏内容渲染 */
+  setActiveTab(tab, resetScroll = true) {
+    if (!['scenes', 'roles', 'upgrades'].includes(tab)) return;
+    this.activeTab = tab;
+    this.updateTabsUI();
+    this.renderActiveTab({ resetScroll });
+  }
+
+  renderActiveTab({ resetScroll = false } = {}) {
+    if (this.mode !== 'idle') return;
+    const scrollTop = this.panelBody.scrollTop;
+    let html = '';
+    if (this.activeTab === 'scenes') html = this.renderScenesTab();
+    else if (this.activeTab === 'roles') html = this.renderRolesTab();
+    else html = this.renderUpgradesTab();
+    this.tabView.innerHTML = html;
+    this.panelBody.scrollTop = resetScroll ? 0 : scrollTop;
+  }
+
+  renderScenesTab() {
+    const data = this.state.data;
+    const cards = SCENES.map((scene) => {
+      const unlocked = isSceneUnlocked(scene, data);
+      const selected = data.sceneId === scene.id;
+      let buttonLabel = '切换';
+      if (!unlocked) buttonLabel = `${icon('lock')}未解锁`;
+      else if (selected) buttonLabel = `${icon('check')}当前`;
+      const desc = unlocked ? scene.metaLine : `累计收益 ${formatNumber(scene.unlockAt)} 解锁`;
+      return `<article class="card scene-card ${selected ? 'is-selected' : ''} ${unlocked ? '' : 'is-locked'}" data-scene-id="${scene.id}" style="--card-accent:${scene.accent};--card-accent-2:${scene.accent2}">
+        <div class="card-top">
+          <span class="card-icon">${icon(scene.glyph)}</span>
+          <div class="card-title">
+            <div class="title-line"><h3>${scene.name}</h3></div>
+            <p class="card-desc">${desc}</p>
+          </div>
+        </div>
+        <div class="stat-pills">
+          <span class="stat-pill"><small>基础收益</small><strong>${scene.baseYield}</strong></span>
+          <span class="stat-pill"><small>金色封签率</small><strong>${formatPercent(scene.critRate)}</strong></span>
+          <span class="stat-pill"><small>暴击倍率</small><strong>${formatMultiplier(scene.critMult)}</strong></span>
+          <span class="stat-pill"><small>视线周期</small><strong>${scene.roundTime.toFixed(2)}s</strong></span>
+        </div>
+        <div class="card-foot">
+          <button class="card-btn ${selected ? 'is-current' : ''} ${unlocked ? '' : 'is-locked'}" type="button">${buttonLabel}</button>
+        </div>
+      </article>`;
+    }).join('');
+    return `<div class="card-list">${cards}</div>`;
+  }
+
+  renderRolesTab() {
+    const data = this.state.data;
+    const cards = ROLES.map((role) => {
+      const selected = data.roleId === role.id;
+      const pills = role.bonusPills.map((pill) => `<span class="bonus-pill">${pill}</span>`).join('');
+      const buttonLabel = selected ? `${icon('check')}当前` : '选用';
+      return `<article class="card role-card ${selected ? 'is-selected' : ''}" data-role-id="${role.id}" style="--card-accent:${role.accent}">
+        <div class="card-top">
+          <span class="card-icon">${icon(role.glyph)}</span>
+          <div class="card-title">
+            <div class="title-line"><h3>${role.name}</h3></div>
+            <p class="card-desc">${role.description}</p>
+          </div>
+        </div>
+        <div class="bonus-pills">${pills}</div>
+        <div class="card-foot">
+          <button class="card-btn ${selected ? 'is-current' : ''}" type="button">${buttonLabel}</button>
+        </div>
+      </article>`;
+    }).join('');
+    return `<div class="card-list">${cards}</div>`;
+  }
+
+  renderUpgradesTab() {
+    const data = this.state.data;
+    const mods = getModifiers(data);
+    const cards = UPGRADES.map((upgrade) => {
+      const level = getUpgradeLevel(data, upgrade.id);
+      const maxed = level >= upgrade.maxLevel;
+      const cost = getUpgradeCost(upgrade, level);
+      const affordable = !maxed && data.wallet >= cost;
+      const effect = describeUpgrade(upgrade.id, level, mods);
+      const buttonContent = maxed
+        ? '已满级'
+        : `<span>升级</span><strong><i class="coin-dot" aria-hidden="true"></i>${formatNumber(cost)}</strong>`;
+      return `<article class="card upgrade-card ${maxed ? 'is-max' : ''} ${affordable ? 'is-affordable' : ''}" data-upgrade-id="${upgrade.id}" style="--card-accent:${upgrade.accent}">
+        <span class="card-icon">${icon(upgrade.glyph)}</span>
+        <div class="upgrade-info">
+          <div class="title-line"><h3>${upgrade.name}</h3><span class="level-chip">Lv.${level}${maxed ? ' · 满级' : ''}</span></div>
+          <div class="effect-line">
+            <span class="effect-now">${effect.current}</span>
+            ${maxed ? '' : `<span class="effect-arrow">${icon('arrow')}</span><span class="effect-next">${effect.next}</span>`}
+          </div>
+        </div>
+        <button class="buy-btn ${affordable ? '' : 'is-poor'} ${maxed ? 'is-max' : ''}" type="button" data-buy-upgrade="${upgrade.id}" ${maxed ? 'disabled' : ''} aria-label="${maxed ? `${upgrade.name}已满级` : `花费 ${cost} 金币升级${upgrade.name}`}">
+          ${buttonContent}
+        </button>
+      </article>`;
+    }).join('');
+    return `<div class="card-list">${cards}</div>`;
+  }
+
+  /* 玩家操作 */
+  handleSceneClick(sceneId) {
+    if (this.mode !== 'idle') return;
+    const scene = SCENE_MAP[sceneId];
+    if (!scene) return;
+    if (!isSceneUnlocked(scene, this.state.data)) {
+      this.audio.play('deny');
+      this.showToast(`累计收益达到 ${formatNumber(scene.unlockAt)} 金币后解锁`, 'warn');
+      return;
+    }
+    if (this.state.data.sceneId === sceneId) {
+      this.audio.play('click');
+      return;
+    }
+    this.state.selectScene(sceneId);
+    this.engine.notifyConfigChanged();
+    if (this.world) this.world.setTheme(sceneId);
+    this.stage.classList.remove('is-switching');
+    void this.stage.offsetWidth;
+    this.stage.classList.add('is-switching');
+    window.setTimeout(() => this.stage.classList.remove('is-switching'), 420);
+    this.resetLook();
+    this.audio.play('select');
+    this.updateStageBadge();
+    this.updateIdleBar();
+    this.renderActiveTab();
+    this.updateWallet();
+  }
+
+  handleRoleClick(roleId) {
+    if (this.mode !== 'idle') return;
+    const role = ROLES.find((item) => item.id === roleId);
+    if (!role) return;
+    if (this.state.data.roleId === roleId) {
+      this.audio.play('click');
+      return;
+    }
+    this.state.selectRole(roleId);
+    this.engine.notifyConfigChanged();
+    this.audio.play('select');
+    this.updateIdleBar();
+    this.renderActiveTab();
+  }
+
+  handleBuy(upgradeId) {
+    if (this.mode !== 'idle') return;
+    const scrollTop = this.panelBody.scrollTop;
+    const result = this.state.buyUpgrade(upgradeId);
+    if (result.ok) {
+      this.audio.play('buy');
+      const upgrade = UPGRADES.find((item) => item.id === upgradeId);
+      if (result.unlockedAuto) {
+        this.showToast('代班搭子已解锁,可开启自动代班', 'gold');
+      } else {
+        this.showToast(`${upgrade.name}升到 Lv.${result.level}`, 'info');
+      }
+      this.updateWallet();
+      this.updateIdleBar();
+      this.renderActiveTab();
+      this.panelBody.scrollTop = scrollTop;
+      const card = this.tabView.querySelector(`[data-upgrade-id="${upgradeId}"]`);
+      if (card) {
+        card.classList.add('is-just-bought');
+        window.setTimeout(() => card.classList.remove('is-just-bought'), 500);
+      }
+    } else if (result.reason === 'poor') {
+      this.audio.play('deny');
+      this.showToast(`金币不足,还差 ${formatNumber(result.shortfall)}`, 'warn');
+      const card = this.tabView.querySelector(`[data-upgrade-id="${upgradeId}"]`);
+      if (card) {
+        card.classList.remove('is-shaking');
+        void card.offsetWidth;
+        card.classList.add('is-shaking');
+        window.setTimeout(() => card.classList.remove('is-shaking'), 400);
+      }
+    }
+  }
+
+  handleAutoToggle() {
+    if (this.mode !== 'idle' || this.engine.phase !== PHASES.IDLE) return;
+    this.autoToggle.blur();
+    const mods = getModifiers(this.state.data);
+    if (!mods.autoUnlocked) {
+      this.audio.play('deny');
+      this.setActiveTab('upgrades', true);
+      this.openPanel({ silent: true });
+      const card = this.tabView.querySelector('[data-upgrade-id="auto"]');
+      if (card) {
+        card.classList.add('is-highlight');
+        window.setTimeout(() => card.classList.remove('is-highlight'), 1800);
+        window.requestAnimationFrame(() => {
+          card.scrollIntoView({ block: 'center', behavior: this.reducedMotion ? 'auto' : 'smooth' });
+        });
+      }
+      return;
+    }
+    this.ensureAudio();
+    const next = !this.state.data.autoEnabled;
+    this.engine.setAutoPreference(next);
+    this.audio.play('toggle');
+  }
+
+  enterSession() {
+    if (this.engine.sessionActive) return;
+    const offline = this.state.consumeOfflineReport();
+    if (offline) {
+      this.showOffline(offline, () => this.activateSession());
+    } else {
+      this.activateSession();
+    }
+  }
+
+  activateSession() {
+    if (this.engine.sessionActive) return;
+    this.engine.activate();
+    this.refreshAll();
+  }
+
+  /* 弹窗 */
+  closeModal() {
+    const type = this.modalType;
+    this.modalRoot.innerHTML = '';
+    this.modalOpen = false;
+    this.modalType = null;
+    if (type === 'help' || type === 'offline') this.pauseGameplay = false;
+  }
+
+  showSummary(summary) {
+    const stillAuto = Boolean(summary.isAuto && this.state.data.autoEnabled);
+    let stamp = '安全收工';
+    let tone = 'clean';
+    if (summary.outcome === 'caught') {
+      stamp = '被逮个正着';
+      tone = 'caught';
+    } else if (summary.outcome === 'early') {
+      stamp = '提前收工';
+      tone = 'early';
+    }
+
+    const bonusLine = summary.cleanBonus > 0
+      ? `<div class="summary-line is-bonus"><span>安全收工奖励 (+${formatPercent(summary.cleanBonusRate, 0)})</span><span>+${formatExact(summary.cleanBonus)}</span></div>`
+      : '';
+    const penaltyLine = summary.penalty > 0
+      ? `<div class="summary-line is-penalty"><span>封口费 (-${formatPercent(summary.catchPenaltyRate, 0)})</span><span>-${formatExact(summary.penalty)}</span></div>`
+      : '';
+    const eventLine = summary.events > 0
+      ? `<div class="summary-line is-event"><span>突发状况</span><span>${summary.events} 次${summary.redHanded > 0 ? ` · 回马枪 ${summary.redHanded}` : ''}</span></div>`
+      : '';
+
+    this.modalOpen = true;
+    this.modalType = 'summary';
+    this.pauseGameplay = false;
+    this.modalRoot.innerHTML = `<div class="modal-backdrop" data-summary-backdrop>
+      <div class="modal-card summary-card is-${tone}" role="dialog" aria-modal="true" aria-labelledby="summaryTitle">
+        <h2 id="summaryTitle" hidden>班次结算</h2>
+        <div class="summary-ribbon">
+          <span class="summary-stamp">${stamp}</span>
+          <span class="summary-mode">${summary.sceneName} · ${summary.isAuto ? '代班' : '手动'}</span>
+        </div>
+        <div class="summary-total">
+          <small>本班净入账</small>
+          <strong><span class="coin-dot" aria-hidden="true"></span>+${formatExact(summary.net)}</strong>
+          <span>金币</span>
+        </div>
+        <div class="summary-stats">
+          <div><small>命中</small><strong>${summary.hits} / ${summary.attemptsDone}</strong></div>
+          <div><small>暴击</small><strong>${summary.crits} 次</strong></div>
+          <div><small>最高连击</small><strong>×${summary.bestCombo}</strong></div>
+          <div><small>警戒</small><strong>${summary.alert} / ${summary.alertMax}</strong></div>
+        </div>
+        <div class="summary-ledger">
+          <div class="summary-line"><span>取餐所得</span><span>+${formatExact(summary.gross)}</span></div>
+          ${eventLine}
+          ${bonusLine}
+          ${penaltyLine}
+          <div class="summary-line is-wallet"><span>钱包现有</span><span>${formatExact(summary.wallet)} 金币</span></div>
+        </div>
+        <div class="summary-actions">
+          <button class="btn btn-primary" id="summaryPrimaryBtn" type="button">${stillAuto ? '亲自上手' : '再来一班'}</button>
+          <button class="btn btn-ghost" id="summarySecondaryBtn" type="button">${stillAuto ? '收工回大厅' : '回大厅'}</button>
+        </div>
+      </div>
+    </div>`;
+    hydrateIcons(this.modalRoot);
+
+    const primaryBtn = this.modalRoot.querySelector('#summaryPrimaryBtn');
+    const secondaryBtn = this.modalRoot.querySelector('#summarySecondaryBtn');
+    if (primaryBtn) {
+      primaryBtn.addEventListener('click', () => {
+        this.audio.play('click');
+        this.closeModal();
+        if (this.state.data.autoEnabled) this.engine.stopAuto('summary-takeover');
+        this.engine.startShift({ fromAuto: false });
+      });
+    }
+    if (secondaryBtn) {
+      secondaryBtn.addEventListener('click', () => {
+        this.audio.play('click');
+        this.closeModal();
+        if (this.state.data.autoEnabled) this.engine.stopAuto('summary-leave');
+        this.engine.leaveShift();
+      });
+    }
+  }
+
+  openHelp() {
+    if (this.modalOpen) return;
+    this.ensureAudio();
+    this.audio.play('click');
+    this.modalOpen = true;
+    this.modalType = 'help';
+    this.pauseGameplay = true;
+    this.resetPointerState();
+    this.clearHint();
+    this.lookKeys.clear();
+    this.modalRoot.innerHTML = `<div class="modal-backdrop" data-modal-backdrop>
+      <div class="modal-card help-card" role="dialog" aria-modal="true" aria-labelledby="helpTitle">
+        <button class="modal-close" id="helpCloseBtn" type="button" aria-label="关闭玩法说明">${icon('close')}</button>
+        <h2 id="helpTitle">玩法说明</h2>
+        <p class="modal-lead">行动中打开本页会暂停当前班次计时,关闭后继续。</p>
+        <div class="help-grid">
+          <section class="help-section">
+            <h3>${icon('target')} 视角与取餐</h3>
+            <ul class="help-list">
+              <li><strong>拖动转头</strong><span>在空白处按住拖动,或用方向键、WASD 转头,看清货架与值守的人。</span></li>
+              <li><strong>按住取餐</strong><span>看准取餐单直接按住对应外卖袋,进度环走满就拿到;松手或拖开就放弃,进度会回落。</span></li>
+              <li><strong>核对小票</strong><span>鼠标悬停、按 1 / 2 / 3 选袋或按住袋子时弹出小票,平台与尾号都要和取餐单一致。</span></li>
+              <li><strong>取餐单</strong><span>每单指定 1~3 号袋中的一个并标出尾号,目标袋可能出现金色封签。</span></li>
+            </ul>
+          </section>
+          <section class="help-section">
+            <h3>${icon('spark')} 封签与失手</h3>
+            <ul class="help-list">
+              <li><strong>金色封签</strong><span>目标袋带金色封签时,按住袋面封签位置取餐可暴击;封签出现率由档口、身份与强化决定。</span></li>
+              <li><strong>拿错袋</strong><span>拿的不是这单指定的袋子,进度走满会错拿失手,警戒 +1。</span></li>
+              <li><strong>被看见</strong><span>值守的人正盯着这边时还按住取餐,超过一瞬就会被看见失手,警戒 +1。</span></li>
+              <li><strong>超时失手</strong><span>每单限时,超时会失手并加警戒。</span></li>
+            </ul>
+          </section>
+          <section class="help-section">
+            <h3>${icon('alert')} 视线与突发</h3>
+            <ul class="help-list">
+              <li><strong>视线三态</strong><span>值守的人没往这边看、要回头了、正盯着这边;盯着时先停手等他转回去。</span></li>
+              <li><strong>风声与巡查</strong><span>宿舍群严查风声、楼门口巡查等会让巡检更快更勤,持续数单;夜猫分神会拉长安全时间。</span></li>
+              <li><strong>回马枪</strong><span>值守的人突然回头,或刚走开的人折返核对尾号,反应不及会被撞见,警戒 +2。</span></li>
+              <li><strong>警戒拉满</strong><span>被逮并扣本班收益的封口费;打满全部单数安全收工,额外拿安全奖励。</span></li>
+            </ul>
+          </section>
+          <section class="help-section">
+            <h3>${icon('coin')} 成长、代班与存档</h3>
+            <ul class="help-list">
+              <li><strong>赚金币升属性</strong><span>得手立刻入账;在「强化」里提升收益、金色封签率、拿取容差、连击与警戒上限。</span></li>
+              <li><strong>身份与档口</strong><span>四种身份各有加成与主场档口;累计收益达标解锁新档口。</span></li>
+              <li><strong>代班搭子</strong><span>强化到 Lv.1 解锁,自动按单取餐;按住「接管代班」或按空格切回手动。</span></li>
+              <li><strong>离线代班</strong><span>离开时按 ${formatPercent(DESIGN.OFFLINE_EFFICIENCY, 0)} 效率折算,最多 ${DESIGN.OFFLINE_CAP_SECONDS / 3600} 小时。</span></li>
+              <li><strong>存档</strong><span>纯前端单机,进度只存在当前浏览器本地存储,清理站点数据会丢失。</span></li>
+            </ul>
+          </section>
+        </div>
+        <div class="danger-zone">
+          <div>
+            <strong>重置本地存档</strong>
+            <p>清空金币、强化、解锁进度与全部统计,无法恢复。</p>
+          </div>
+          <button class="btn btn-danger-ghost" id="resetSaveBtn" type="button">重置本地存档</button>
+        </div>
+      </div>
+    </div>`;
+    hydrateIcons(this.modalRoot);
+
+    const closeBtn = this.modalRoot.querySelector('#helpCloseBtn');
+    const backdrop = this.modalRoot.querySelector('[data-modal-backdrop]');
+    if (closeBtn) closeBtn.addEventListener('click', () => this.closeHelp());
+    if (backdrop) {
+      backdrop.addEventListener('click', (event) => {
+        if (event.target === backdrop) this.closeHelp();
+      });
+    }
+
+    const resetBtn = this.modalRoot.querySelector('#resetSaveBtn');
+    let confirmTimer = null;
+    if (resetBtn) {
+      resetBtn.addEventListener('click', () => {
+        if (!resetBtn.classList.contains('is-confirming')) {
+          resetBtn.classList.add('is-confirming');
+          resetBtn.textContent = '再点一次,确认清空';
+          this.audio.play('click');
+          confirmTimer = window.setTimeout(() => {
+            resetBtn.classList.remove('is-confirming');
+            resetBtn.textContent = '重置本地存档';
+          }, 3000);
+          return;
+        }
+        window.clearTimeout(confirmTimer);
+        this.audio.play('deny');
+        this.resetProgress();
+      });
+    }
+  }
+
+  closeHelp() {
+    if (this.modalType !== 'help') return;
+    this.closeModal();
+    this.audio.play('click');
+    this.helpBtn.focus();
+  }
+
+  showOffline(report, onDone) {
+    this.modalOpen = true;
+    this.modalType = 'offline';
+    this.pauseGameplay = true;
+    const cappedNote = report.capped
+      ? `,按最多 ${DESIGN.OFFLINE_CAP_SECONDS / 3600} 小时折算`
+      : '';
+    this.modalRoot.innerHTML = `<div class="modal-backdrop">
+      <div class="modal-card offline-card" role="dialog" aria-modal="true" aria-labelledby="offlineTitle">
+        <h2 id="offlineTitle">离线代班收益</h2>
+        <p class="modal-lead">离开 ${formatDuration(report.elapsedSeconds)}${cappedNote},按 ${formatPercent(DESIGN.OFFLINE_EFFICIENCY, 0)} 效率折算:</p>
+        <div class="offline-amount"><span class="coin-dot" aria-hidden="true"></span><strong>+${formatExact(report.coins)}</strong><span>金币</span></div>
+        <button class="btn btn-primary btn-wide" id="offlineOkBtn" type="button">收下</button>
+      </div>
+    </div>`;
+    const okBtn = this.modalRoot.querySelector('#offlineOkBtn');
+    if (okBtn) {
+      okBtn.addEventListener('click', () => {
+        this.closeModal();
+        this.audio.play('summary');
+        if (onDone) onDone();
+      });
+    }
+  }
+
+  resetProgress() {
+    if (this.engine.isShiftActive() || this.state.data.autoEnabled) {
+      this.engine.stopAuto('reset');
+      if (this.engine.isShiftActive() || this.engine.phase === PHASES.SUMMARY) {
+        this.engine.leaveShift();
+      }
+    }
+    this.state.reset();
+    window.location.reload();
+  }
+
+  /* 提示与反馈 */
+  showToast(message, tone = 'info') {
+    const toast = document.createElement('div');
+    toast.className = `toast is-${tone}`;
+    const dot = document.createElement('i');
+    dot.className = 'toast-dot';
+    dot.setAttribute('aria-hidden', 'true');
+    const text = document.createElement('span');
+    text.textContent = message;
+    toast.append(dot, text);
+    while (this.toastLayer.children.length >= 3) {
+      this.toastLayer.firstElementChild.remove();
+    }
+    this.toastLayer.appendChild(toast);
+    window.requestAnimationFrame(() => toast.classList.add('is-show'));
+    window.setTimeout(() => {
+      toast.classList.remove('is-show');
+      toast.classList.add('is-hide');
+      window.setTimeout(() => toast.remove(), 300);
+    }, 2500);
+  }
+
+  spawnFloat(text, type, anchor) {
+    const width = this.floatLayer.clientWidth || 1;
+    const height = this.floatLayer.clientHeight || 1;
+    const baseX = anchor ? anchor.x : width * 0.5;
+    const baseY = anchor ? anchor.y : height * 0.44;
+    const x = Math.min(width - 80, Math.max(80, baseX + (Math.random() - 0.5) * 36));
+    const y = Math.min(height - 90, Math.max(70, baseY + (Math.random() - 0.5) * 14));
+    const element = document.createElement('span');
+    element.className = `float-text is-${type}`;
+    element.textContent = text;
+    element.style.left = `${x}px`;
+    element.style.top = `${y}px`;
+    this.floatLayer.appendChild(element);
+    window.setTimeout(() => element.remove(), 1200);
+  }
+
+  flashStage(kind) {
+    this.stageFlash.className = 'stage-flash';
+    void this.stageFlash.offsetWidth;
+    this.stageFlash.classList.add(`is-${kind}`);
+    if (this.flashTimer) window.clearTimeout(this.flashTimer);
+    this.flashTimer = window.setTimeout(() => {
+      this.stageFlash.className = 'stage-flash';
+    }, 760);
+  }
+
+  checkUnlocks() {
+    const newly = [];
+    for (const scene of SCENES) {
+      if (isSceneUnlocked(scene, this.state.data) && !this.knownUnlocked.has(scene.id)) {
+        this.knownUnlocked.add(scene.id);
+        newly.push(scene);
+      }
+    }
+    for (const scene of newly) {
+      this.audio.play('unlock');
+      this.showToast(`新档口解锁: ${scene.name}`, 'gold');
+    }
+    return newly;
+  }
+}
