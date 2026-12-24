@@ -1,6 +1,7 @@
 /* 核心逻辑冒烟测试: 用内存存档直接驱动状态、公式与搜-打-撤引擎,不依赖浏览器 */
 import assert from 'node:assert/strict';
 import { DESIGN } from '../src/config/design.js';
+import { DEFAULT_FACTION } from '../src/config/factions.js';
 import { SCENES, SCENE_MAP } from '../src/config/scenes.js';
 import { ROLES, ROLE_MAP } from '../src/config/roles.js';
 import { UPGRADES, UPGRADE_MAP } from '../src/config/upgrades.js';
@@ -8,6 +9,7 @@ import { ATTRIBUTE_INFO, TRAIT_MAP } from '../src/config/loot.js';
 import {
   calcGain,
   calcOfflineCoins,
+  describeUpgrade,
   getAutoHitRateForLevel,
   getFoodAttrGain,
   getFoodNutrition,
@@ -57,7 +59,11 @@ function test(name, fn) {
 }
 
 function newState(storage = new MemoryStorage(), options = {}) {
-  return new GameState(storage, options);
+  return new GameState(storage, { faction: 'thief', ...options });
+}
+
+function newFactionState(faction, storage = new MemoryStorage(), options = {}) {
+  return new GameState(storage, { ...options, faction });
 }
 
 function makeRng(sequence = [], fallback = 0.5) {
@@ -123,8 +129,8 @@ function finishRound(engine, delay = DESIGN.ROUND_RESOLVE_MS) {
   advance(engine, delay + 120, 20);
 }
 
-function rawSave(overrides = {}) {
-  const base = createDefaultState(Date.now());
+function rawSave(overrides = {}, faction = 'thief') {
+  const base = createDefaultState(Date.now(), faction);
   return {
     ...base,
     ...overrides,
@@ -138,6 +144,7 @@ test('默认存档: 初始金币、身份、点位、饱食度、背包与解锁
   const state = newState();
   const data = state.data;
   assert.equal(data.schema, DESIGN.SAVE_SCHEMA);
+  assert.equal(data.faction, 'thief');
   assert.equal(data.wallet, 0);
   assert.equal(data.totalEarned, 0);
   assert.equal(data.roleId, DESIGN.DEFAULT_ROLE_ID);
@@ -554,25 +561,26 @@ test('转售风险与彻查: 累计转售抬高被发现与彻查概率,触发�
 
 test('存档写入与调试: 行动中不高频写入,外部修改本地存档后自动载入', () => {
   const storage = new MemoryStorage();
+  const thiefKey = DESIGN.FACTION_STORAGE_KEYS.thief;
   const state = newState(storage);
   const engine = new GameEngine(state, { rng: () => 0.5 });
   engine.activate();
-  const initialText = storage.getItem(DESIGN.STORAGE_KEY);
+  const initialText = storage.getItem(thiefKey);
   startAndBegin(engine);
   grab(engine, { bagId: 1 });
-  assert.equal(storage.getItem(DESIGN.STORAGE_KEY), initialText, '行动中不应覆盖本地存档');
+  assert.equal(storage.getItem(thiefKey), initialText, '行动中不应覆盖本地存档');
   assert.equal(state.data.satiation, 65 - DESIGN.ACTION_SATIATION_COST);
 
   const edited = JSON.parse(initialText);
   edited.wallet = 12345;
   edited.satiation = 88;
-  storage.setItem(DESIGN.STORAGE_KEY, JSON.stringify(edited));
+  storage.setItem(thiefKey, JSON.stringify(edited));
   assert.equal(state.syncExternal(), true);
   assert.equal(state.data.wallet, 12345);
   assert.equal(state.data.satiation, 88);
   engine.finishEarly();
   assert.equal(state.data.wallet, 12345);
-  assert.notEqual(storage.getItem(DESIGN.STORAGE_KEY), JSON.stringify(edited));
+  assert.notEqual(storage.getItem(thiefKey), JSON.stringify(edited));
 });
 
 test('自动代班: 自动取餐带回背包,未命中记为代班失手', () => {
@@ -607,16 +615,17 @@ test('自动代班: 自动取餐带回背包,未命中记为代班失手', () =>
 });
 
 test('离线代班: 按时长折算、4 小时封顶、低于 1 分钟与未开启不结算', () => {
+  const thiefKey = DESIGN.FACTION_STORAGE_KEYS.thief;
   const storage = new MemoryStorage();
   const now = Date.now();
-  storage.setItem(DESIGN.STORAGE_KEY, JSON.stringify(rawSave({
+  storage.setItem(thiefKey, JSON.stringify(rawSave({
     wallet: 100,
     totalEarned: 5000,
     upgrades: { auto: 1 },
     autoEnabled: true,
     lastSeenAt: now - 3600 * 1000 - 200
   })));
-  const state = new GameState(storage);
+  const state = new GameState(storage, { faction: 'thief' });
   const report = state.consumeOfflineReport();
   assert.ok(report);
   assert.equal(report.coveredSeconds, 3600);
@@ -624,31 +633,31 @@ test('离线代班: 按时长折算、4 小时封顶、低于 1 分钟与未开�
   assert.equal(state.data.wallet, 100 + report.coins);
 
   const cappedStorage = new MemoryStorage();
-  cappedStorage.setItem(DESIGN.STORAGE_KEY, JSON.stringify(rawSave({
+  cappedStorage.setItem(thiefKey, JSON.stringify(rawSave({
     upgrades: { auto: 3 },
     autoEnabled: true,
     lastSeenAt: now - 8 * 3600 * 1000 - 200
   })));
-  const capped = new GameState(cappedStorage).consumeOfflineReport();
+  const capped = new GameState(cappedStorage, { faction: 'thief' }).consumeOfflineReport();
   assert.equal(capped.coveredSeconds, DESIGN.OFFLINE_CAP_SECONDS);
 
   const offStorage = new MemoryStorage();
-  offStorage.setItem(DESIGN.STORAGE_KEY, JSON.stringify(rawSave({
+  offStorage.setItem(thiefKey, JSON.stringify(rawSave({
     wallet: 50,
     upgrades: { auto: 1 },
     autoEnabled: false,
     lastSeenAt: now - 3600 * 1000
   })));
-  assert.equal(new GameState(offStorage).consumeOfflineReport(), null);
+  assert.equal(new GameState(offStorage, { faction: 'thief' }).consumeOfflineReport(), null);
 
   const shortStorage = new MemoryStorage();
-  shortStorage.setItem(DESIGN.STORAGE_KEY, JSON.stringify(rawSave({
+  shortStorage.setItem(thiefKey, JSON.stringify(rawSave({
     wallet: 50,
     upgrades: { auto: 1 },
     autoEnabled: true,
     lastSeenAt: now - 20 * 1000
   })));
-  assert.equal(new GameState(shortStorage).consumeOfflineReport(), null);
+  assert.equal(new GameState(shortStorage, { faction: 'thief' }).consumeOfflineReport(), null);
 });
 
 test('主题配色: 默认亮色,可切换暗色并持久化偏好,非法值回落亮色', () => {
@@ -657,14 +666,15 @@ test('主题配色: 默认亮色,可切换暗色并持久化偏好,非法值回�
   assert.equal(state.data.themeMode, 'light');
   assert.equal(state.setThemeMode('dark'), true);
   assert.equal(state.data.themeMode, 'dark');
-  assert.equal(JSON.parse(storage.getItem(DESIGN.STORAGE_KEY)).themeMode, 'dark');
+  assert.equal(JSON.parse(storage.getItem(DESIGN.FACTION_STORAGE_KEYS.thief)).themeMode, 'dark');
+  assert.equal(JSON.parse(storage.getItem(DESIGN.META_STORAGE_KEY)).themeMode, 'dark');
   assert.equal(state.setThemeMode('dark'), false);
   assert.equal(state.setThemeMode('light'), true);
   assert.equal(state.data.themeMode, 'light');
 
-  const raw = JSON.parse(storage.getItem(DESIGN.STORAGE_KEY));
+  const raw = JSON.parse(storage.getItem(DESIGN.FACTION_STORAGE_KEYS.thief));
   raw.themeMode = 'neon';
-  storage.setItem(DESIGN.STORAGE_KEY, JSON.stringify(raw));
+  storage.setItem(DESIGN.FACTION_STORAGE_KEYS.thief, JSON.stringify(raw));
   assert.equal(state.syncExternal(), true);
   assert.equal(state.data.themeMode, 'light');
 });
@@ -693,6 +703,197 @@ test('展示格式: 数字、百分比、倍率与时长按约定输出', () => 
   assert.equal(formatMultiplier(2.25), '×2.25');
   assert.equal(formatDuration(45), '45 秒');
   assert.equal(formatDuration(3660), '1 小时 1 分钟');
+});
+
+test('双阵营存档: 默认抓手,两阵营交换时各自独立保存并持久化切换状态', () => {
+  const storage = new MemoryStorage();
+  const state = new GameState(storage);
+  assert.equal(state.data.faction, DEFAULT_FACTION);
+  assert.equal(state.data.faction, 'catcher');
+  assert.ok(storage.getItem(DESIGN.FACTION_STORAGE_KEYS.catcher));
+  assert.equal(storage.getItem(DESIGN.FACTION_STORAGE_KEYS.thief), null);
+
+  state.creditCoins(100);
+  assert.equal(state.buyUpgrade('speed').ok, true);
+  assert.equal(state.data.wallet, 70);
+  assert.equal(state.switchFaction('thief'), true);
+  assert.equal(state.data.faction, 'thief');
+  assert.equal(state.data.wallet, 0);
+  assert.equal(getModifiers(state.data).role.name, '饿急眼的大学生');
+  state.creditCoins(300);
+  assert.equal(state.selectRole('worker'), true);
+  assert.equal(state.save(), undefined);
+
+  assert.equal(state.switchFaction('catcher'), true);
+  assert.equal(state.data.wallet, 70);
+  assert.equal(state.data.upgrades.speed, 1);
+  assert.equal(getModifiers(state.data).role.name, '宿管阿姨');
+
+  const reloaded = new GameState(storage);
+  assert.equal(reloaded.data.faction, 'catcher');
+  assert.equal(reloaded.data.wallet, 70);
+  assert.equal(reloaded.data.upgrades.speed, 1);
+  reloaded.switchFaction('thief');
+  assert.equal(reloaded.data.wallet, 300);
+  assert.equal(reloaded.data.roleId, 'worker');
+  const meta = JSON.parse(storage.getItem(DESIGN.META_STORAGE_KEY));
+  assert.equal(meta.faction, 'thief');
+});
+
+test('旧版存档迁移: 旧单存档迁移到偷手独立存档,默认阵营仍为抓手', () => {
+  const storage = new MemoryStorage();
+  storage.setItem(DESIGN.STORAGE_KEY, JSON.stringify(rawSave({
+    wallet: 999,
+    totalEarned: 1200,
+    themeMode: 'dark'
+  }, 'thief')));
+  const state = new GameState(storage);
+  assert.equal(state.data.faction, 'catcher');
+  assert.equal(state.data.wallet, 0);
+  assert.equal(state.data.themeMode, 'dark');
+  assert.ok(storage.getItem(DESIGN.FACTION_STORAGE_KEYS.thief));
+  assert.equal(state.switchFaction('thief'), true);
+  assert.equal(state.data.wallet, 999);
+  assert.equal(state.data.totalEarned, 1200);
+});
+
+test('抓手配置: 独立身份、点位与强化文案随阵营切换', () => {
+  const state = newFactionState('catcher');
+  let mods = getModifiers(state.data);
+  assert.equal(mods.faction, 'catcher');
+  assert.equal(mods.role.name, '宿管阿姨');
+  assert.equal(mods.scene.name, '大学宿舍楼下值守点');
+  assert.equal(state.selectRole('worker'), true);
+  mods = getModifiers(state.data);
+  assert.equal(mods.role.name, '前台小姐姐');
+  assert.ok(Math.abs(mods.critMult - 2.0 * 1.25) < 1e-9);
+  state.creditCoins(600);
+  assert.equal(state.selectScene('office'), true);
+  mods = getModifiers(state.data);
+  assert.equal(mods.scene.name, '写字楼外卖架值守点');
+  assert.equal(describeUpgrade('speed', 0, mods).current, '基础绩效 +0%');
+  assert.equal(describeUpgrade('auto', 0, mods).current, '未解锁自动搭档');
+});
+
+test('抓手抓现行: 贼影靠近后按住目标袋推进进度,抓获结算绩效', () => {
+  const state = newFactionState('catcher', new MemoryStorage(), { rng: () => 0.5 });
+  const engine = new GameEngine(state, { rng: () => 0.5 });
+  engine.activate();
+  startAndBegin(engine);
+  const round = engine.round;
+  assert.equal(round.faction, 'catcher');
+  assert.ok(round.targetBagId >= 1 && round.targetBagId <= 3);
+  assert.equal(round.watcher.state, 'hide');
+  let guard = 0;
+  while (engine.phase === PHASES.READY && round.watcher.state === 'hide' && guard < 400) {
+    engine.update(20);
+    guard += 1;
+  }
+  assert.equal(round.watcher.state, 'warn');
+  engine.setControl({ holding: true, bagId: round.targetBagId, part: 'bag' });
+  let elapsed = 0;
+  while (engine.phase === PHASES.READY && elapsed < 4000) {
+    engine.update(20);
+    elapsed += 20;
+  }
+  engine.setControl({ holding: false, bagId: null, part: 'bag' });
+  assert.equal(engine.phase, PHASES.RESOLUTION);
+  const result = engine.lastResult;
+  assert.equal(result.type, 'hit');
+  assert.equal(result.faction, 'catcher');
+  assert.equal(result.loot, null);
+  assert.ok(result.gain > 0);
+  assert.equal(engine.shift.hits, 1);
+  assert.equal(engine.finishEarly(), true);
+  const summary = engine.lastSummary;
+  assert.equal(summary.faction, 'catcher');
+  assert.equal(summary.outcome, 'early');
+  assert.equal(summary.stamp, '提前交班');
+  assert.equal(summary.credited, result.gain);
+  assert.equal(summary.net, result.gain);
+  assert.equal(state.data.wallet, result.gain);
+  assert.equal(state.data.stats.hits, 1);
+});
+
+test('抓手放走与失职: 不按住目标袋则贼影带走外卖,失职拉满被投诉交班', () => {
+  const state = newFactionState('catcher', new MemoryStorage(), { rng: () => 0.5 });
+  const engine = new GameEngine(state, { rng: () => 0.5 });
+  engine.activate();
+  const scene = getModifiers(state.data).scene;
+  startAndBegin(engine);
+  for (let i = 0; i < scene.alertLimit; i += 1) {
+    let elapsed = 0;
+    while (engine.phase === PHASES.READY && elapsed < 12000) {
+      engine.update(20);
+      elapsed += 20;
+    }
+    assert.equal(engine.phase, PHASES.RESOLUTION);
+    const miss = engine.lastResult;
+    assert.equal(miss.reason, 'escaped');
+    assert.equal(miss.faction, 'catcher');
+    assert.equal(miss.alertDelta, 1);
+    assert.equal(miss.alert, i + 1);
+    finishRound(engine, DESIGN.MISS_RESOLVE_MS);
+  }
+  assert.equal(engine.phase, PHASES.SUMMARY);
+  const summary = engine.lastSummary;
+  assert.equal(summary.outcome, 'caught');
+  assert.equal(summary.stamp, '失职被投诉');
+  assert.equal(summary.credited, 0);
+  assert.equal(summary.penalty, 0);
+  assert.equal(summary.misses, scene.alertLimit);
+  assert.equal(state.data.stats.caught, 1);
+});
+
+test('抓手自动搭档: 自动按目标袋抓现行,失手记为搭档走神', () => {
+  const state = newFactionState('catcher', new MemoryStorage(), { rng: () => 0.5 });
+  state.creditCoins(1000);
+  assert.equal(state.buyUpgrade('auto').ok, true);
+  assert.equal(state.setAutoEnabled(true), true);
+  const engine = new GameEngine(state, { rng: () => 0.5 });
+  engine.activate();
+  startAndBegin(engine, true);
+  assert.equal(engine.isAutoControlling(), true);
+  assert.ok(engine.round.auto);
+  assert.equal(engine.round.auto.bagId, engine.round.targetBagId);
+  stepUntilNotReady(engine, 6000, 30);
+  assert.equal(engine.lastResult.source, 'auto');
+  assert.equal(engine.lastResult.type, 'hit');
+  assert.equal(engine.lastResult.faction, 'catcher');
+
+  const slipState = newFactionState('catcher', new MemoryStorage(), { rng: () => 0.9 });
+  slipState.creditCoins(1000);
+  slipState.buyUpgrade('auto');
+  slipState.setAutoEnabled(true);
+  const slipEngine = new GameEngine(slipState, { rng: () => 0.9 });
+  slipEngine.activate();
+  startAndBegin(slipEngine, true);
+  stepUntilNotReady(slipEngine, 6000, 30);
+  assert.equal(slipEngine.lastResult.reason, 'slipped');
+  assert.equal(slipEngine.lastResult.alert, 1);
+});
+
+test('抓手盒饭补给: 花金币恢复精力,满精力与偷手阵营被拒', () => {
+  const state = newFactionState('catcher');
+  state.creditCoins(DESIGN.CATCHER_MEAL_COST);
+  state.data.satiation = 20;
+  const result = state.buyMeal();
+  assert.equal(result.ok, true);
+  assert.equal(result.cost, DESIGN.CATCHER_MEAL_COST);
+  assert.equal(result.restored, DESIGN.CATCHER_MEAL_RESTORE);
+  assert.equal(state.data.satiation, 20 + DESIGN.CATCHER_MEAL_RESTORE);
+  assert.equal(state.data.wallet, 0);
+  assert.equal(state.buyMeal().reason, 'poor');
+
+  state.creditCoins(DESIGN.CATCHER_MEAL_COST);
+  state.data.satiation = getModifiers(state.data).maxSatiation;
+  assert.equal(state.buyMeal().reason, 'full');
+
+  const thiefState = newState();
+  assert.equal(thiefState.buyMeal().reason, 'faction');
+  assert.equal(thiefState.sellItem('none').reason, 'missing');
+  const otherCatcher = newFactionState('catcher');
+  assert.equal(otherCatcher.sellItem('none').reason, 'faction');
 });
 
 let passed = 0;
