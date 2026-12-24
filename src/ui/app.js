@@ -1,8 +1,9 @@
-/* 主界面控制器: 搜-打-撤近景视角、背包处置、左下角折叠通知与状态机/存档/音频/世界对接 */
+/* 主界面控制器: 双阵营界面、搜-打-撤与守点抓现行、背包处置、折叠通知与状态机/存档/音频/世界对接 */
 import { DESIGN } from '../config/design.js';
-import { ROLES } from '../config/roles.js';
-import { SCENES, SCENE_MAP } from '../config/scenes.js';
-import { UPGRADES } from '../config/upgrades.js';
+import { FACTIONS, getFaction } from '../config/factions.js';
+import { getRoles } from '../config/roles.js';
+import { getScenes, getSceneMap } from '../config/scenes.js';
+import { getUpgrades } from '../config/upgrades.js';
 import { ATTRIBUTE_INFO, TRAITS } from '../config/loot.js';
 import { PHASES } from '../core/engine.js';
 import {
@@ -51,12 +52,69 @@ const LOOK_KEY_CODES = new Set([
 ]);
 
 const WATCHER_TEXT = Object.freeze({
-  safe: '没往这边看',
-  warn: '要回头了',
-  look: '正盯着这边'
+  thief: Object.freeze({
+    safe: '没往这边看',
+    warn: '要回头了',
+    look: '正盯着这边'
+  }),
+  catcher: Object.freeze({
+    hide: '贼影没露头',
+    warn: '贼影在靠近',
+    reach: '正在伸手!'
+  })
 });
 
+const FACTION_LABELS = Object.freeze({
+  thief: Object.freeze({
+    start: '开始搜点',
+    startHungry: '饿得没劲',
+    startAuto: '开始代班',
+    auto: '自动代班',
+    takeover: '接管代班',
+    stopAuto: '停止代班',
+    cashOut: '撤离',
+    propLabel: '本轮估值',
+    comboLabel: '连击',
+    progressLabel: '进度',
+    resourceLabel: '饱食度',
+    alertLabel: '警戒',
+    lootLabel: '本轮战利品',
+    watcherLabel: '视线',
+    blocked: '饱食度太低,先撤离吃份外卖再出发',
+    takeoverToast: '已接管,按住袋子直接拿',
+    cashOutToast: '已接管,按住袋子直接拿'
+  }),
+  catcher: Object.freeze({
+    start: '开始值守',
+    startHungry: '精力不足',
+    startAuto: '开始搭档值守',
+    auto: '自动搭档',
+    takeover: '亲自盯梢',
+    stopAuto: '停止搭档',
+    cashOut: '交班',
+    propLabel: '本轮绩效',
+    comboLabel: '连抓',
+    progressLabel: '值守',
+    resourceLabel: '精力',
+    alertLabel: '失职',
+    lootLabel: '已抓获',
+    watcherLabel: '贼影',
+    blocked: '精力见底,先吃份盒饭再值守',
+    takeoverToast: '已亲自盯梢,按住有动静的袋子抓现行'
+  })
+});
+
+function factionLabels(faction) {
+  return FACTION_LABELS[faction === 'catcher' ? 'catcher' : 'thief'];
+}
+
 function missLabel(result) {
+  if (result.faction === 'catcher') {
+    if (result.reason === 'escaped') return '没抓住,被溜走';
+    if (result.reason === 'slipped') return '搭档走神';
+    if (result.reason === 'timeout') return '超时放走';
+    return '失手';
+  }
   if (result.reason === 'timeout') return '超时空手';
   if (result.reason === 'spotcheck') return '被折返的人撞见';
   if (result.reason === 'seen') return '被盯着时还动手';
@@ -92,6 +150,19 @@ export class AppUI {
     this.soundBtn = $('soundBtn');
     this.themeBtn = $('themeBtn');
     this.helpBtn = $('helpBtn');
+    this.factionMark = $('factionMark');
+    this.factionTag = $('factionTag');
+    this.factionBar = $('factionBar');
+    this.factionNote = $('factionNote');
+    this.mealBtn = $('mealBtn');
+    this.satiationLabel = $('satiationLabel');
+    this.hudEarnedLabel = $('hudEarnedLabel');
+    this.hudComboLabel = $('hudComboLabel');
+    this.hudProgressLabel = $('hudProgressLabel');
+    this.hudSatiationLabel = $('hudSatiationLabel');
+    this.hudAlertLabel = $('hudAlertLabel');
+    this.lootChipLabel = $('lootChipLabel');
+    this.watcherChipLabel = $('watcherChipLabel');
     this.walletCard = $('walletCard');
     this.walletValue = $('walletValue');
     this.mobileWalletValue = $('mobileWalletValue');
@@ -101,6 +172,7 @@ export class AppUI {
     this.progressTrack = $('progressTrack');
     this.panelSatiation = $('panelSatiation');
     this.tabs = Array.from(document.querySelectorAll('.tab[data-tab]'));
+    this.tabBtnBackpack = $('tabBtnBackpack');
     this.shiftLock = $('shiftLock');
     this.panelBody = $('panelBody');
     this.tabView = $('tabView');
@@ -147,7 +219,9 @@ export class AppUI {
     this.panelOpen = false;
     this.mobileQuery = window.matchMedia('(max-width: 900px)');
     this.knownUnlocked = new Set(
-      SCENES.filter((scene) => isSceneUnlocked(scene, this.state.data)).map((scene) => scene.id)
+      getScenes(this.state.data.faction)
+        .filter((scene) => isSceneUnlocked(scene, this.state.data))
+        .map((scene) => scene.id)
     );
     this.lastWallet = this.state.data.wallet;
     this.flashTimer = null;
@@ -195,6 +269,7 @@ export class AppUI {
     this.bindEvents();
     this.bindEngineEvents();
     this.bindPointerControl();
+    this.applyFactionUI();
     this.setMode('idle');
     this.refreshAll();
     this.syncPanelForViewport();
@@ -216,7 +291,7 @@ export class AppUI {
     this.engine.addEventListener('shift-start', (event) => this.onShiftStart(event.detail));
     this.engine.addEventListener('shift-event', (event) => this.pushNotice(event.detail));
     this.engine.addEventListener('shift-blocked', () => {
-      this.showToast('饱食度太低,先撤离吃份外卖再出发', 'warn');
+      this.showToast(factionLabels(this.state.data.faction).blocked, 'warn');
     });
     this.engine.addEventListener('round-start', (event) => this.onRoundStart(event.detail));
     this.engine.addEventListener('attempt', (event) => this.onAttempt(event.detail));
@@ -282,7 +357,7 @@ export class AppUI {
       this.audio.play('toggle');
       this.engine.takeOverActiveShift();
       this.resetPointerState();
-      this.showToast('已接管,按住袋子直接拿', 'info');
+      this.showToast(factionLabels(this.state.data.faction).takeoverToast, 'info');
     });
 
     this.cashOutBtn.addEventListener('click', (event) => {
@@ -329,6 +404,15 @@ export class AppUI {
 
     this.helpBtn.addEventListener('click', () => this.openHelp());
     this.helpBtn.addEventListener('pointerdown', (event) => event.stopPropagation());
+    if (this.factionBar) {
+      this.factionBar.addEventListener('click', (event) => {
+        const button = event.target.closest('[data-faction]');
+        if (button) this.handleFactionSwitch(button.dataset.faction);
+      });
+    }
+    if (this.mealBtn) {
+      this.mealBtn.addEventListener('click', () => this.handleMealBuy());
+    }
 
     window.addEventListener('blur', () => this.onWindowBlur());
     document.addEventListener('visibilitychange', () => {
@@ -374,6 +458,44 @@ export class AppUI {
       this.themeBtn.setAttribute('aria-label', mode === 'light' ? '切换暗色主题' : '切换亮色主题');
       this.themeBtn.setAttribute('aria-pressed', String(mode === 'dark'));
     }
+  }
+
+  /* 阵营界面: 同步顶部标记、侧栏切换按钮、HUD 文案、背包入口与精力补给按钮 */
+  applyFactionUI() {
+    const faction = getFaction(this.state.data.faction);
+    const labels = factionLabels(faction.id);
+    this.app.dataset.faction = faction.id;
+    document.documentElement.dataset.faction = faction.id;
+    if (this.factionMark) this.factionMark.innerHTML = icon(faction.glyph);
+    if (this.factionTag) this.factionTag.textContent = faction.name;
+    if (this.factionBar) {
+      this.factionBar.querySelectorAll('[data-faction]').forEach((button) => {
+        const active = button.dataset.faction === faction.id;
+        button.classList.toggle('is-active', active);
+        button.setAttribute('aria-pressed', String(active));
+      });
+    }
+    if (this.factionNote) {
+      this.factionNote.textContent = `当前 ${faction.name} 存档 · 对手由${faction.opponentName}接管`;
+    }
+    if (this.satiationLabel) this.satiationLabel.textContent = labels.resourceLabel;
+    if (this.hudEarnedLabel) this.hudEarnedLabel.textContent = labels.propLabel;
+    if (this.hudComboLabel) this.hudComboLabel.textContent = labels.comboLabel;
+    if (this.hudProgressLabel) this.hudProgressLabel.textContent = labels.progressLabel;
+    if (this.hudSatiationLabel) this.hudSatiationLabel.textContent = labels.resourceLabel;
+    if (this.hudAlertLabel) this.hudAlertLabel.textContent = labels.alertLabel;
+    if (this.lootChipLabel) this.lootChipLabel.textContent = labels.lootLabel;
+    if (this.watcherChipLabel) this.watcherChipLabel.textContent = labels.watcherLabel;
+    if (this.tabBtnBackpack) {
+      const hideBackpack = faction.id === 'catcher';
+      this.tabBtnBackpack.hidden = hideBackpack;
+      if (hideBackpack && this.activeTab === 'backpack') this.activeTab = 'scenes';
+    }
+    if (this.mealBtn) {
+      this.mealBtn.hidden = faction.id !== 'catcher';
+      this.mealBtn.textContent = `花 ${DESIGN.CATCHER_MEAL_COST} 金币吃份盒饭 · ${labels.resourceLabel} +${DESIGN.CATCHER_MEAL_RESTORE}`;
+    }
+    this.lastSatiationText = '';
   }
 
   /* 设置抽屉: 手机端由底部滑出,桌面端常驻 */
@@ -427,6 +549,7 @@ export class AppUI {
       if (event.pointerType === 'mouse' && event.button !== 0) return;
       if (this.modalOpen || this.pauseGameplay || this.panelOpen) return;
       if (this.mode !== 'shifting') return;
+      if (this.pointer) return;
       event.preventDefault();
       this.ensureAudio();
       const point = this.localPoint(event);
@@ -638,7 +761,10 @@ export class AppUI {
           this.ensureAudio();
           this.startHold(focus.bagId, focus.part || 'bag');
         } else {
-          this.showToast('先把鼠标移到袋子上,或按 1 / 2 / 3 选中袋子', 'info');
+          const hint = this.state.data.faction === 'catcher'
+            ? '先看准哪只袋子在晃,或按 1 / 2 / 3 选中袋子'
+            : '先把鼠标移到袋子上,或按 1 / 2 / 3 选中袋子';
+          this.showToast(hint, 'info');
         }
       } else if (this.engine.isShiftActive()) {
         event.preventDefault();
@@ -683,7 +809,7 @@ export class AppUI {
     this.audio.play('toggle');
     this.engine.takeOverActiveShift();
     this.resetPointerState();
-    this.showToast('已接管,按住袋子直接拿', 'info');
+    this.showToast(factionLabels(this.state.data.faction).takeoverToast, 'info');
   }
 
   /* 引擎事件 */
@@ -756,19 +882,28 @@ export class AppUI {
     this.tagLoupe.hidden = true;
     this.holdRing.hidden = true;
 
+    const labels = factionLabels(result.faction);
     if (result.type === 'crit') {
       this.audio.play('crit');
       this.flashStage('crit');
-      this.spawnFloat(`封签暴击 +${formatExact(result.gain)}`, 'crit', anchor);
+      const text = result.faction === 'catcher'
+        ? `人赃并获 +${formatExact(result.gain)} 绩效`
+        : `封签暴击 +${formatExact(result.gain)}`;
+      this.spawnFloat(text, 'crit', anchor);
     } else if (result.type === 'hit') {
       this.audio.play('hit');
       this.flashStage('hit');
-      this.spawnFloat(`+${formatExact(result.gain)} 估值`, 'hit', anchor);
+      const text = result.faction === 'catcher'
+        ? `抓获 +${formatExact(result.gain)} 绩效`
+        : `+${formatExact(result.gain)} 估值`;
+      this.spawnFloat(text, 'hit', anchor);
     } else {
       const label = missLabel(result);
       this.audio.play('miss');
       this.flashStage('miss');
-      const alertNote = result.alertDelta > 0 ? ` · 警戒 +${result.alertDelta}` : '';
+      const alertNote = result.alertDelta > 0
+        ? ` · ${labels.alertLabel} +${result.alertDelta}`
+        : '';
       this.spawnFloat(`${label}${alertNote}`, 'miss', anchor);
     }
 
@@ -816,6 +951,7 @@ export class AppUI {
   onStateChanged() {
     this.updateWallet();
     this.updateSatiation();
+    this.updateMealButton();
     const newly = this.checkUnlocks();
     if (this.mode === 'idle') {
       this.updateIdleBar();
@@ -895,14 +1031,20 @@ export class AppUI {
 
   syncLive() {
     const snapshot = this.engine.getSnapshot();
+    const faction = snapshot.faction;
+    const labels = factionLabels(faction);
     const ready = snapshot.phase === PHASES.READY;
     const round = snapshot.round;
     const shift = snapshot.shift;
     const auto = snapshot.autoControlling;
-    const watcherState = ready && round ? round.watcher.state : 'safe';
+    const watcherState = ready && round
+      ? round.watcher.state
+      : (faction === 'catcher' ? 'hide' : 'safe');
 
     if (shift) {
-      const lootText = `${shift.loot.length} 份 · 估值 ${formatExact(shift.earned)}`;
+      const lootText = faction === 'catcher'
+        ? `${shift.hits} 次 · 绩效 ${formatExact(shift.earned)}`
+        : `${shift.loot.length} 份 · 估值 ${formatExact(shift.earned)}`;
       if (lootText !== this.lastLootText) {
         this.lastLootText = lootText;
         this.lootChipValue.textContent = lootText;
@@ -920,14 +1062,28 @@ export class AppUI {
 
     if (watcherState !== this.lastChipWatcher) {
       this.lastChipWatcher = watcherState;
-      this.watcherChip.className = `status-chip watcher-chip is-${watcherState}`;
-      this.watcherText.textContent = WATCHER_TEXT[watcherState] || WATCHER_TEXT.safe;
+      const chipState = faction === 'catcher'
+        ? watcherState === 'hide' ? 'safe' : watcherState === 'reach' ? 'look' : watcherState
+        : watcherState;
+      this.watcherChip.className = `status-chip watcher-chip is-${chipState}`;
+      this.watcherText.textContent = WATCHER_TEXT[faction][watcherState]
+        || WATCHER_TEXT[faction][faction === 'catcher' ? 'hide' : 'safe'];
     }
 
     const nextWatcher = ready && round ? watcherState : null;
     if (nextWatcher !== this.lastWatcherState) {
       this.lastWatcherState = nextWatcher;
       if (this.world) this.world.setWatcher(nextWatcher);
+    }
+    if (this.world) {
+      if (faction === 'catcher') {
+        this.world.setCue(
+          ready && round ? round.targetBagId : null,
+          ready && round ? round.watcher.state : 'hide'
+        );
+      } else {
+        this.world.setCue(null, 'hide');
+      }
     }
 
     const alertRatio = shift ? shift.alert / shift.maxAlert : 0;
@@ -941,11 +1097,11 @@ export class AppUI {
       this.dangerOverlay.style.opacity = String(rounded);
     }
 
-    this.updatePickGuide({ ready, round, auto, watcherState });
+    this.updatePickGuide({ ready, round, auto, watcherState, faction, labels });
     this.updateActionButtons();
   }
 
-  updatePickGuide({ ready, round, auto, watcherState }) {
+  updatePickGuide({ ready, round, auto, watcherState, faction = 'thief' }) {
     this.updateLoupe({ ready, round, auto });
     this.updateHoldRing({ ready, round, auto });
 
@@ -954,6 +1110,31 @@ export class AppUI {
       return;
     }
     const held = this.holdBag;
+    if (faction === 'catcher') {
+      const target = round.bags[round.targetBagId - 1];
+      const holdingTarget = Boolean(held && held.bagId === round.targetBagId);
+      let hint = '';
+      let tone = '';
+      if (watcherState === 'reach') {
+        hint = holdingTarget
+          ? '按住别松手,抓现行进度走满就拿下'
+          : `贼影正在伸手!按住 ${target.kind.name} 这一只`;
+        tone = 'danger';
+      } else if (watcherState === 'warn') {
+        hint = holdingTarget
+          ? '按住别松手,贼影正在靠近'
+          : `贼影盯上了 ${target.kind.name},准备按住它`;
+        tone = 'good';
+      } else if (held) {
+        hint = holdingTarget ? '等贼影靠近或伸手时再按住,现在太早' : '先松手,按错袋子了';
+        tone = '';
+      } else {
+        hint = '盯紧货架,等哪只袋子晃起来就按住哪只';
+        tone = '';
+      }
+      this.setHint(hint, tone);
+      return;
+    }
     const inspect = held || this.hoverBag || this.keyBag;
     const bag = inspect?.bagId ? round.bags[inspect.bagId - 1] : null;
     let hint = '';
@@ -1056,12 +1237,16 @@ export class AppUI {
   updateActionButtons() {
     const snapshot = this.engine.getSnapshot();
     const auto = snapshot.autoControlling;
+    const labels = factionLabels(this.state.data.faction);
     const showTakeover = Boolean(snapshot.active && auto);
     if (showTakeover !== this.lastTakeoverHidden) {
       this.lastTakeoverHidden = showTakeover;
       this.takeoverBtn.hidden = !showTakeover;
     }
-    const cashLabel = auto ? '停止代班' : '撤离';
+    if (this.takeoverBtn.textContent !== labels.takeover) {
+      this.takeoverBtn.textContent = labels.takeover;
+    }
+    const cashLabel = auto ? labels.stopAuto : labels.cashOut;
     if (cashLabel !== this.lastCashLabel) {
       this.lastCashLabel = cashLabel;
       this.cashOutBtn.textContent = cashLabel;
@@ -1143,6 +1328,7 @@ export class AppUI {
     this.tabs.forEach((tabButton) => {
       tabButton.disabled = busy;
     });
+    this.updateMealButton();
     if (!shifting) {
       this.resetPointerState();
       this.clearHint();
@@ -1169,6 +1355,7 @@ export class AppUI {
     this.updateStageBadge();
     this.updateSoundButton();
     this.updateIdleBar();
+    this.updateMealButton();
     if (this.mode === 'idle') {
       this.renderActiveTab();
     } else {
@@ -1224,7 +1411,10 @@ export class AppUI {
   }
 
   updateStageBadge() {
-    const scene = SCENE_MAP[this.state.data.sceneId] || SCENES[0];
+    const faction = this.state.data.faction;
+    const sceneMap = getSceneMap(faction);
+    const scenes = getScenes(faction);
+    const scene = sceneMap[this.state.data.sceneId] || scenes[0];
     this.stageSceneName.textContent = scene.name;
     this.app.style.setProperty('--scene-accent', scene.accent);
     this.app.style.setProperty('--scene-accent-2', scene.accent2);
@@ -1243,19 +1433,35 @@ export class AppUI {
 
   updateIdleBar() {
     const mods = getModifiers(this.state.data);
+    const labels = factionLabels(this.state.data.faction);
     const autoOn = Boolean(this.state.data.autoEnabled && mods.autoUnlocked);
     const hungry = !this.state.canStartAction();
-    this.startBtnLabel.textContent = hungry ? '饿得没劲' : autoOn ? '开始代班' : '开始搜点';
+    this.startBtnLabel.textContent = hungry
+      ? labels.startHungry
+      : autoOn ? labels.startAuto : labels.start;
     this.startBtn.classList.toggle('is-hungry', hungry);
     this.autoToggle.classList.toggle('is-on', autoOn);
     this.autoToggle.classList.toggle('is-locked', !mods.autoUnlocked);
     this.autoToggle.setAttribute('aria-pressed', String(autoOn));
-    this.autoToggleText.textContent = '自动代班';
+    this.autoToggleText.textContent = labels.auto;
     if (!mods.autoUnlocked) {
-      this.autoToggle.setAttribute('aria-label', '自动代班未解锁,点击前往强化');
+      this.autoToggle.setAttribute('aria-label', `${labels.auto}未解锁,点击前往强化`);
     } else {
-      this.autoToggle.setAttribute('aria-label', autoOn ? '关闭自动代班' : '开启自动代班');
+      this.autoToggle.setAttribute('aria-label', autoOn ? `关闭${labels.auto}` : `开启${labels.auto}`);
     }
+  }
+
+  updateMealButton() {
+    if (!this.mealBtn) return;
+    const catcher = this.state.data.faction === 'catcher';
+    this.mealBtn.hidden = !catcher;
+    if (!catcher) return;
+    const mods = getModifiers(this.state.data);
+    const full = this.state.data.satiation >= mods.maxSatiation;
+    this.mealBtn.disabled = full || this.mode !== 'idle';
+    this.mealBtn.textContent = full
+      ? '精力已满,不用加餐'
+      : `花 ${DESIGN.CATCHER_MEAL_COST} 金币吃份盒饭 · 精力 +${DESIGN.CATCHER_MEAL_RESTORE}`;
   }
 
   updateHud() {
@@ -1270,7 +1476,8 @@ export class AppUI {
     this.hudSatiation.textContent = `${Math.round(this.state.data.satiation)} / ${mods.maxSatiation}`;
     this.panelSatiation.textContent = this.hudSatiation.textContent;
     this.alertPips.innerHTML = this.buildPips(shift.alert, shift.maxAlert);
-    this.alertPips.setAttribute('aria-label', `警戒 ${shift.alert} / ${shift.maxAlert}`);
+    const labels = factionLabels(shift.faction);
+    this.alertPips.setAttribute('aria-label', `${labels.alertLabel} ${shift.alert} / ${shift.maxAlert}`);
     this.hudAlertChip.classList.toggle('is-danger', shift.alert >= shift.maxAlert - 1);
   }
 
@@ -1288,6 +1495,7 @@ export class AppUI {
   /* 侧栏内容渲染 */
   setActiveTab(tab, resetScroll = true) {
     if (!['scenes', 'roles', 'backpack', 'upgrades'].includes(tab)) return;
+    if (tab === 'backpack' && this.state.data.faction === 'catcher') return;
     this.activeTab = tab;
     this.updateTabsUI();
     this.renderActiveTab({ resetScroll });
@@ -1307,13 +1515,16 @@ export class AppUI {
 
   renderScenesTab() {
     const data = this.state.data;
-    const cards = SCENES.map((scene) => {
+    const catcher = data.faction === 'catcher';
+    const sealLabel = catcher ? '贵重外卖率' : '金色封签率';
+    const cycleLabel = catcher ? '贼影周期' : '视线周期';
+    const cards = getScenes(data.faction).map((scene) => {
       const unlocked = isSceneUnlocked(scene, data);
       const selected = data.sceneId === scene.id;
       let buttonLabel = '切换';
       if (!unlocked) buttonLabel = `${icon('lock')}未解锁`;
       else if (selected) buttonLabel = `${icon('check')}当前`;
-      const desc = unlocked ? scene.metaLine : `累计收益 ${formatNumber(scene.unlockAt)} 解锁`;
+      const desc = unlocked ? scene.metaLine : `累计${catcher ? '绩效' : '收益'} ${formatNumber(scene.unlockAt)} 解锁`;
       return `<article class="card scene-card ${selected ? 'is-selected' : ''} ${unlocked ? '' : 'is-locked'}" data-scene-id="${scene.id}" style="--card-accent:${scene.accent};--card-accent-2:${scene.accent2}">
         <div class="card-top">
           <span class="card-icon">${icon(scene.glyph)}</span>
@@ -1323,10 +1534,10 @@ export class AppUI {
           </div>
         </div>
         <div class="stat-pills">
-          <span class="stat-pill"><small>基础收益</small><strong>${scene.baseYield}</strong></span>
-          <span class="stat-pill"><small>金色封签率</small><strong>${formatPercent(scene.critRate)}</strong></span>
-          <span class="stat-pill"><small>暴击倍率</small><strong>${formatMultiplier(scene.critMult)}</strong></span>
-          <span class="stat-pill"><small>视线周期</small><strong>${scene.roundTime.toFixed(2)}s</strong></span>
+          <span class="stat-pill"><small>基础${catcher ? '绩效' : '收益'}</small><strong>${scene.baseYield}</strong></span>
+          <span class="stat-pill"><small>${sealLabel}</small><strong>${formatPercent(scene.critRate)}</strong></span>
+          <span class="stat-pill"><small>${catcher ? '人赃并获' : '暴击倍率'}</small><strong>${formatMultiplier(scene.critMult)}</strong></span>
+          <span class="stat-pill"><small>${cycleLabel}</small><strong>${scene.roundTime.toFixed(2)}s</strong></span>
         </div>
         <div class="card-foot">
           <button class="card-btn ${selected ? 'is-current' : ''} ${unlocked ? '' : 'is-locked'}" type="button">${buttonLabel}</button>
@@ -1338,7 +1549,7 @@ export class AppUI {
 
   renderRolesTab() {
     const data = this.state.data;
-    const cards = ROLES.map((role) => {
+    const cards = getRoles(data.faction).map((role) => {
       const selected = data.roleId === role.id;
       const pills = role.bonusPills.map((pill) => `<span class="bonus-pill">${pill}</span>`).join('');
       const buttonLabel = selected ? `${icon('check')}当前` : '选用';
@@ -1416,7 +1627,7 @@ export class AppUI {
   renderUpgradesTab() {
     const data = this.state.data;
     const mods = getModifiers(data);
-    const cards = UPGRADES.map((upgrade) => {
+    const cards = getUpgrades(data.faction).map((upgrade) => {
       const level = getUpgradeLevel(data, upgrade.id);
       const maxed = level >= upgrade.maxLevel;
       const cost = getUpgradeCost(upgrade, level);
@@ -1445,11 +1656,12 @@ export class AppUI {
   /* 玩家操作 */
   handleSceneClick(sceneId) {
     if (this.mode !== 'idle') return;
-    const scene = SCENE_MAP[sceneId];
+    const scene = getSceneMap(this.state.data.faction)[sceneId];
     if (!scene) return;
     if (!isSceneUnlocked(scene, this.state.data)) {
       this.audio.play('deny');
-      this.showToast(`累计收益达到 ${formatNumber(scene.unlockAt)} 金币后解锁`, 'warn');
+      const word = this.state.data.faction === 'catcher' ? '绩效' : '收益';
+      this.showToast(`累计${word}达到 ${formatNumber(scene.unlockAt)} 金币后解锁`, 'warn');
       return;
     }
     if (this.state.data.sceneId === sceneId) {
@@ -1473,7 +1685,7 @@ export class AppUI {
 
   handleRoleClick(roleId) {
     if (this.mode !== 'idle') return;
-    const role = ROLES.find((item) => item.id === roleId);
+    const role = getRoles(this.state.data.faction).find((item) => item.id === roleId);
     if (!role) return;
     if (this.state.data.roleId === roleId) {
       this.audio.play('click');
@@ -1492,9 +1704,10 @@ export class AppUI {
     const result = this.state.buyUpgrade(upgradeId);
     if (result.ok) {
       this.audio.play('buy');
-      const upgrade = UPGRADES.find((item) => item.id === upgradeId);
+      const upgrade = getUpgrades(this.state.data.faction).find((item) => item.id === upgradeId);
       if (result.unlockedAuto) {
-        this.showToast('代班搭子已解锁,可开启自动代班', 'gold');
+        const labels = factionLabels(this.state.data.faction);
+        this.showToast(`${labels.auto}已解锁,可开启${labels.auto}`, 'gold');
       } else {
         this.showToast(`${upgrade.name}升到 Lv.${result.level}`, 'info');
       }
@@ -1612,6 +1825,71 @@ export class AppUI {
     this.audio.play('toggle');
   }
 
+  /* 阵营切换: 行动中禁止,切换后载入另一阵营独立存档并刷新整套界面 */
+  handleFactionSwitch(factionId) {
+    if (!FACTIONS[factionId]) return;
+    if (this.mode !== 'idle' || this.engine.phase !== PHASES.IDLE) {
+      this.audio.play('deny');
+      this.showToast('行动中不能切换阵营,先交班或撤离再切', 'warn');
+      return;
+    }
+    if (this.state.data.faction === factionId) {
+      this.audio.play('click');
+      return;
+    }
+    this.engine.leaveShift();
+    if (!this.state.switchFaction(factionId)) return;
+    const faction = getFaction(factionId);
+    this.knownUnlocked = new Set(
+      getScenes(factionId)
+        .filter((scene) => isSceneUnlocked(scene, this.state.data))
+        .map((scene) => scene.id)
+    );
+    this.lastWallet = this.state.data.wallet;
+    this.lastCashLabel = '';
+    this.lastCashDisabled = null;
+    this.lastLootText = '';
+    this.lastChipWatcher = '';
+    this.lastWatcherState = null;
+    this.lastLoupeKey = '';
+    this.lastRiskHidden = null;
+    this.lastTakeoverHidden = false;
+    if (this.world) {
+      this.world.clearRound();
+      this.world.setWatcher(null);
+      this.world.setCue(null, 'hide');
+    }
+    this.applyFactionUI();
+    this.engine.notifyConfigChanged();
+    const report = this.state.consumeOfflineReport();
+    this.refreshAll();
+    this.renderActiveTab();
+    this.audio.play('select');
+    if (report && report.coins > 0) {
+      this.showToast(`离线期间${faction.opponentName}替你攒下 ${formatExact(report.coins)} 金币`, 'gold');
+    } else {
+      this.showToast(`已切换到${faction.name},两阵营存档独立保存`, 'info');
+    }
+  }
+
+  handleMealBuy() {
+    if (this.mode !== 'idle') return;
+    const result = this.state.buyMeal();
+    if (!result.ok) {
+      this.audio.play('deny');
+      if (result.reason === 'poor') {
+        this.showToast(`金币不足,还差 ${formatNumber(result.shortfall)}`, 'warn');
+      } else if (result.reason === 'full') {
+        this.showToast('精力已满,不用加餐', 'info');
+      }
+      return;
+    }
+    this.audio.play('event');
+    this.showToast(`吃份盒饭,精力恢复 ${result.restored}`, 'good');
+    this.refreshAll();
+    this.renderActiveTab();
+  }
+
   enterSession() {
     if (this.engine.sessionActive) return;
     const offline = this.state.consumeOfflineReport();
@@ -1638,45 +1916,63 @@ export class AppUI {
   }
 
   showSummary(summary) {
+    const catcher = summary.faction === 'catcher';
+    const labels = factionLabels(summary.faction);
     const stillAuto = Boolean(summary.isAuto && this.state.data.autoEnabled);
     const tone = summary.outcome === 'clean' ? 'clean' : summary.outcome === 'caught' ? 'caught' : 'early';
     const stamp = summary.stamp;
+    const netText = summary.net >= 0
+      ? `+${formatExact(summary.net)}`
+      : `-${formatExact(-summary.net)}`;
+    const cleanLabel = catcher ? '圆满收班奖励' : '美美撤离奖励';
+    const penaltyLabel = catcher ? '失职扣款' : '被逮封口费';
     const bonusLine = summary.cleanBonus > 0
-      ? `<div class="summary-line is-bonus"><span>美美撤离奖励 (+${formatPercent(summary.cleanBonusRate, 0)})</span><span>+${formatExact(summary.cleanBonus)}</span></div>`
+      ? `<div class="summary-line is-bonus"><span>${cleanLabel} (+${formatPercent(summary.cleanBonusRate, 0)})</span><span>+${formatExact(summary.cleanBonus)}</span></div>`
       : '';
     const penaltyLine = summary.penalty > 0
-      ? `<div class="summary-line is-penalty"><span>被逮封口费 (-${formatPercent(summary.catchPenaltyRate, 0)})</span><span>-${formatExact(summary.penalty)}</span></div>`
+      ? `<div class="summary-line is-penalty"><span>${penaltyLabel} (-${formatPercent(summary.catchPenaltyRate, 0)})</span><span>-${formatExact(summary.penalty)}</span></div>`
       : '';
     const eventLine = summary.events > 0
       ? `<div class="summary-line is-event"><span>群聊与突发</span><span>${summary.events} 次${summary.redHanded > 0 ? ` · 折返 ${summary.redHanded}` : ''}</span></div>`
       : '';
-    const lootLine = summary.confiscated > 0
-      ? `<div class="summary-line is-penalty"><span>被没收外卖</span><span>${summary.confiscated} 份</span></div>`
-      : `<div class="summary-line is-bonus"><span>存入背包</span><span>${summary.stored} 份</span></div>`;
+    const grossLine = catcher
+      ? summary.caught
+        ? `<div class="summary-line is-penalty"><span>失职未结算绩效</span><span>-${formatExact(summary.gross)}</span></div>`
+        : `<div class="summary-line"><span>本轮抓获绩效</span><span>+${formatExact(summary.credited)}</span></div>`
+      : `<div class="summary-line"><span>本轮外卖估值</span><span>+${formatExact(summary.gross)}</span></div>`;
+    const lootLine = catcher
+      ? `<div class="summary-line"><span>放走次数</span><span>${summary.misses} 次</span></div>`
+      : summary.confiscated > 0
+        ? `<div class="summary-line is-penalty"><span>被没收外卖</span><span>${summary.confiscated} 份</span></div>`
+        : `<div class="summary-line is-bonus"><span>存入背包</span><span>${summary.stored} 份</span></div>`;
+    const stats = catcher
+      ? `<div><small>抓获</small><strong>${summary.hits} / ${summary.attemptsDone}</strong></div>
+          <div><small>人赃并获</small><strong>${summary.crits} 次</strong></div>
+          <div><small>最高连抓</small><strong>×${summary.bestCombo}</strong></div>
+          <div><small>${labels.resourceLabel}</small><strong>${Math.round(summary.satiation)} / ${summary.maxSatiation}</strong></div>`
+      : `<div><small>到手</small><strong>${summary.hits} / ${summary.attemptsDone}</strong></div>
+          <div><small>封签暴击</small><strong>${summary.crits} 次</strong></div>
+          <div><small>最高连击</small><strong>×${summary.bestCombo}</strong></div>
+          <div><small>饱食度</small><strong>${Math.round(summary.satiation)} / ${summary.maxSatiation}</strong></div>`;
 
     this.modalOpen = true;
     this.modalType = 'summary';
     this.pauseGameplay = false;
     this.modalRoot.innerHTML = `<div class="modal-backdrop" data-summary-backdrop>
       <div class="modal-card summary-card is-${tone}" role="dialog" aria-modal="true" aria-labelledby="summaryTitle">
-        <h2 id="summaryTitle" hidden>撤离回执</h2>
+        <h2 id="summaryTitle" hidden>${catcher ? '交班回执' : '撤离回执'}</h2>
         <div class="summary-ribbon">
           <span class="summary-stamp">${stamp}</span>
-          <span class="summary-mode">${summary.sceneName} · ${summary.isAuto ? '代班' : '手动'}</span>
+          <span class="summary-mode">${summary.sceneName} · ${summary.isAuto ? (catcher ? '搭档' : '代班') : '手动'}</span>
         </div>
         <div class="summary-total">
           <small>本轮净入账</small>
-          <strong><span class="coin-dot" aria-hidden="true"></span>+${formatExact(summary.net)}</strong>
+          <strong><span class="coin-dot" aria-hidden="true"></span>${netText}</strong>
           <span>金币</span>
         </div>
-        <div class="summary-stats">
-          <div><small>到手</small><strong>${summary.hits} / ${summary.attemptsDone}</strong></div>
-          <div><small>封签暴击</small><strong>${summary.crits} 次</strong></div>
-          <div><small>最高连击</small><strong>×${summary.bestCombo}</strong></div>
-          <div><small>饱食度</small><strong>${Math.round(summary.satiation)} / ${summary.maxSatiation}</strong></div>
-        </div>
+        <div class="summary-stats">${stats}</div>
         <div class="summary-ledger">
-          <div class="summary-line"><span>本轮外卖估值</span><span>+${formatExact(summary.gross)}</span></div>
+          ${grossLine}
           ${eventLine}
           ${bonusLine}
           ${penaltyLine}
@@ -1684,8 +1980,8 @@ export class AppUI {
           <div class="summary-line is-wallet"><span>钱包现有</span><span>${formatExact(summary.wallet)} 金币</span></div>
         </div>
         <div class="summary-actions">
-          <button class="btn btn-primary" id="summaryPrimaryBtn" type="button">${stillAuto ? '亲自上手' : '再来一轮'}</button>
-          <button class="btn btn-ghost" id="summarySecondaryBtn" type="button">${stillAuto ? '回大厅整理背包' : '回大厅整理背包'}</button>
+          <button class="btn btn-primary" id="summaryPrimaryBtn" type="button">${stillAuto ? (catcher ? '亲自盯梢' : '亲自上手') : (catcher ? '再守一轮' : '再来一轮')}</button>
+          <button class="btn btn-ghost" id="summarySecondaryBtn" type="button">${catcher ? '回大厅休整' : '回大厅整理背包'}</button>
         </div>
       </div>
     </div>`;
@@ -1707,7 +2003,7 @@ export class AppUI {
         this.closeModal();
         if (this.state.data.autoEnabled) this.engine.stopAuto('summary-leave');
         this.engine.leaveShift();
-        this.setActiveTab('backpack', true);
+        this.setActiveTab(catcher ? 'roles' : 'backpack', true);
       });
     }
   }
@@ -1716,6 +2012,8 @@ export class AppUI {
     if (this.modalOpen) return;
     this.ensureAudio();
     this.audio.play('click');
+    const faction = getFaction(this.state.data.faction);
+    const catcher = faction.id === 'catcher';
     this.modalOpen = true;
     this.modalType = 'help';
     this.pauseGameplay = true;
@@ -1725,51 +2023,13 @@ export class AppUI {
     this.modalRoot.innerHTML = `<div class="modal-backdrop" data-modal-backdrop>
       <div class="modal-card help-card" role="dialog" aria-modal="true" aria-labelledby="helpTitle">
         <button class="modal-close" id="helpCloseBtn" type="button" aria-label="关闭玩法说明">${icon('close')}</button>
-        <h2 id="helpTitle">玩法说明</h2>
+        <h2 id="helpTitle">玩法说明 · ${faction.name}</h2>
         <p class="modal-lead">行动中打开本页会暂停计时,关闭后继续。</p>
-        <div class="help-grid">
-          <section class="help-section">
-            <h3>${icon('target')} 搜-打-撤</h3>
-            <ul class="help-list">
-              <li><strong>搜</strong><span>站在暂存架前,拖空白处或按方向键、WASD 转头,看清值守的人与货架;左下角群聊消息与现场动静默认折叠,点击可展开详情。</span></li>
-              <li><strong>打</strong><span>趁着值守背身或分心,直接按住任意外卖袋,进度环走满就装进本轮战利品;松手或拖开会回落。</span></li>
-              <li><strong>金色封签</strong><span>有些外卖带金色封签,按住封签位置取餐可让那份外卖估值暴击。</span></li>
-              <li><strong>撤</strong><span>打满次数或被逮前随时点「撤离」;安全打满即为「美美撤离」,本轮外卖存入背包,旧外卖新鲜度下降。</span></li>
-            </ul>
-          </section>
-          <section class="help-section">
-            <h3>${icon('alert')} 视线与突发</h3>
-            <ul class="help-list">
-              <li><strong>视线三态</strong><span>值守的人没往这边看、要回头了、正盯着这边;盯着时先停手等他转回去。</span></li>
-              <li><strong>风声与巡查</strong><span>宿舍群、物业群等消息会让巡检更紧,夜猫分神等动静会拉长安全时间。</span></li>
-              <li><strong>折返</strong><span>值守的人突然回头,或有人折返回来,反应不及会被撞见,警戒 +2。</span></li>
-              <li><strong>被逮</strong><span>警戒拉满即被逮,本轮外卖被没收并扣封口费。</span></li>
-            </ul>
-          </section>
-          <section class="help-section">
-            <h3>${icon('coin')} 背包与新鲜度</h3>
-            <ul class="help-list">
-              <li><strong>卖出</strong><span>在「背包」里卖出换金币;累计转售次数越多,被发现是偷盗的概率越高,被发现时有概率触发「彻查」,没收外卖并扣金币。</span></li>
-              <li><strong>食用</strong><span>食用增加饱食度并获得基础属性,有概率悟出特殊属性;饱食度满了就不能再吃,放坏的外卖也不能吃。</span></li>
-              <li><strong>新鲜度</strong><span>每轮撤离后,背包里旧的外卖新鲜度下降,卖出价和食用增益同步降低。</span></li>
-              <li><strong>饱食度</strong><span>行动中每次出手都会扣饱食度;行动期间不能吃外卖,必须先撤离。饱食度太低时无法出发。</span></li>
-            </ul>
-          </section>
-          <section class="help-section">
-            <h3>${icon('spark')} 成长、代班与存档</h3>
-            <ul class="help-list">
-              <li><strong>金币成长</strong><span>在「强化」里提升收益、金色封签率、拿取容差、连击、警戒上限与代班搭子;累计收益达标解锁新点位。</span></li>
-              <li><strong>身份与点位</strong><span>四种身份各有加成与主场点位;点位逐级提高外卖价值与节奏。</span></li>
-              <li><strong>自动代班</strong><span>代班搭子 Lv.1 解锁,自动按节奏搜打撤;按空格或点「接管代班」切回手动。</span></li>
-              <li><strong>离线代班</strong><span>离开时按 ${formatPercent(DESIGN.OFFLINE_EFFICIENCY, 0)} 效率折算,最多 ${DESIGN.OFFLINE_CAP_SECONDS / 3600} 小时。</span></li>
-              <li><strong>本地存档</strong><span>进度只存在当前浏览器本地存储;存档只在撤离与配置变更等节点写入,可在开发者工具中直接修改后继续调试。</span></li>
-            </ul>
-          </section>
-        </div>
+        ${this.renderHelpSections(faction.id)}
         <div class="danger-zone">
           <div>
-            <strong>重置本地存档</strong>
-            <p>清空金币、背包、强化、解锁进度与全部统计,无法恢复。</p>
+            <strong>重置${catcher ? '当前阵营' : ''}本地存档</strong>
+            <p>清空${catcher ? '抓手' : '偷手'}的金币、${catcher ? '精力' : '背包'}、强化、解锁进度与全部统计${catcher ? ',另一阵营存档不受影响' : ''},无法恢复。</p>
           </div>
           <button class="btn btn-danger-ghost" id="resetSaveBtn" type="button">重置本地存档</button>
         </div>
@@ -1807,6 +2067,91 @@ export class AppUI {
     }
   }
 
+  /* 玩法说明按阵营区分,撤离与伏击逻辑互为镜像 */
+  renderHelpSections(faction) {
+    const offlineLine = `离开时按 ${formatPercent(DESIGN.OFFLINE_EFFICIENCY, 0)} 效率折算,最多 ${DESIGN.OFFLINE_CAP_SECONDS / 3600} 小时。`;
+    if (faction === 'catcher') {
+      return `<div class="help-grid">
+          <section class="help-section">
+            <h3>${icon('target')} 守点抓现行</h3>
+            <ul class="help-list">
+              <li><strong>守</strong><span>站在值守点位货架前,拖空白处或按方向键、WASD 转头观察货架与贼影;左下角群聊消息与现场动静默认折叠,点击可展开详情。</span></li>
+              <li><strong>盯</strong><span>每轮算法偷手会在三只袋子里盯上其中一只;贼影没露头时先别按住,等目标袋晃起来再动手。</span></li>
+              <li><strong>抓</strong><span>贼影靠近或伸手时,按住正在晃动的那只袋子推进抓现行进度;松手或拖开会回落;按住带金色封签的贵重外卖封签位置可人赃并获。</span></li>
+              <li><strong>交班</strong><span>守满次数或被投诉前随时点「交班」;安全守满即为「圆满收班」,抓获绩效当场结算并获额外奖励。</span></li>
+            </ul>
+          </section>
+          <section class="help-section">
+            <h3>${icon('alert')} 贼影三态与突发</h3>
+            <ul class="help-list">
+              <li><strong>贼影三态</strong><span>贼影没露头、在靠近、正在伸手;潜伏时按住无效,靠近和伸手时按住目标袋才会推进。</span></li>
+              <li><strong>风声与打岔</strong><span>群聊消息与巡查会让贼影更谨慎,伸手时间更短;夜猫打岔、隔壁吆喝等动静会让贼影犹豫,伸手时间更长。</span></li>
+              <li><strong>放走</strong><span>贼影伸手结束仍未抓住,它会带着那份外卖溜走,失职 +1。</span></li>
+              <li><strong>失职被投诉</strong><span>失职拉满即被投诉交班,本轮抓获绩效不结算,还要按比例扣失职款。</span></li>
+            </ul>
+          </section>
+          <section class="help-section">
+            <h3>${icon('coin')} 精力、绩效与双阵营</h3>
+            <ul class="help-list">
+              <li><strong>精力</strong><span>每次出手都会扣精力;行动中不能加餐,必须先交班;精力太低时无法值守。</span></li>
+              <li><strong>盒饭补给</strong><span>在大厅侧栏花 ${DESIGN.CATCHER_MEAL_COST} 金币吃份盒饭恢复 ${DESIGN.CATCHER_MEAL_RESTORE} 点精力,不消耗背包外卖。</span></li>
+              <li><strong>绩效</strong><span>每次抓获按目标外卖价值结算金币,人赃并获收益更高;隔轮抓获有连抓加成,圆满收班另有奖励。</span></li>
+              <li><strong>双阵营</strong><span>侧栏顶部可在抓手与偷手之间切换;两阵营金币、强化、点位与统计各自独立储存,切换后对手由本游戏算法接管。</span></li>
+            </ul>
+          </section>
+          <section class="help-section">
+            <h3>${icon('spark')} 成长、搭档与存档</h3>
+            <ul class="help-list">
+              <li><strong>金币成长</strong><span>在「强化」里提升基础绩效、贵重外卖率、动作容差、连抓、失职上限与搭档。</span></li>
+              <li><strong>身份与点位</strong><span>四种值守身份各有加成与主场点位;点位逐级提高绩效与节奏。</span></li>
+              <li><strong>自动搭档</strong><span>搭档 Lv.1 解锁,自动按节奏抓现行;按空格或点「亲自盯梢」切回手动。</span></li>
+              <li><strong>离线搭档</strong><span>${offlineLine}</span></li>
+              <li><strong>本地存档</strong><span>两阵营存档分别存在当前浏览器本地存储;存档只在交班与配置变更等节点写入,可在开发者工具中直接修改后继续调试。</span></li>
+            </ul>
+          </section>
+        </div>`;
+    }
+    return `<div class="help-grid">
+          <section class="help-section">
+            <h3>${icon('target')} 搜-打-撤</h3>
+            <ul class="help-list">
+              <li><strong>搜</strong><span>站在暂存架前,拖空白处或按方向键、WASD 转头,看清值守的人与货架;左下角群聊消息与现场动静默认折叠,点击可展开详情。</span></li>
+              <li><strong>打</strong><span>趁着值守背身或分心,直接按住任意外卖袋,进度环走满就装进本轮战利品;松手或拖开会回落。</span></li>
+              <li><strong>金色封签</strong><span>有些外卖带金色封签,按住封签位置取餐可让那份外卖估值暴击。</span></li>
+              <li><strong>撤</strong><span>打满次数或被逮前随时点「撤离」;安全打满即为「美美撤离」,本轮外卖存入背包,旧外卖新鲜度下降。</span></li>
+            </ul>
+          </section>
+          <section class="help-section">
+            <h3>${icon('alert')} 视线与突发</h3>
+            <ul class="help-list">
+              <li><strong>视线三态</strong><span>值守的人没往这边看、要回头了、正盯着这边;盯着时先停手等他转回去。</span></li>
+              <li><strong>风声与巡查</strong><span>宿舍群、物业群等消息会让巡检更紧,夜猫分神等动静会拉长安全时间。</span></li>
+              <li><strong>折返</strong><span>值守的人突然回头,或有人折返回来,反应不及会被撞见,警戒 +2。</span></li>
+              <li><strong>被逮</strong><span>警戒拉满即被逮,本轮外卖被没收并扣封口费。</span></li>
+            </ul>
+          </section>
+          <section class="help-section">
+            <h3>${icon('coin')} 背包与新鲜度</h3>
+            <ul class="help-list">
+              <li><strong>卖出</strong><span>在「背包」里卖出换金币;累计转售次数越多,被发现是偷盗的概率越高,被发现时有概率触发「彻查」,没收外卖并扣金币。</span></li>
+              <li><strong>食用</strong><span>食用增加饱食度并获得基础属性,有概率悟出特殊属性;饱食度满了就不能再吃,放坏的外卖也不能吃。</span></li>
+              <li><strong>新鲜度</strong><span>每轮撤离后,背包里旧的外卖新鲜度下降,卖出价和食用增益同步降低。</span></li>
+              <li><strong>饱食度</strong><span>行动中每次出手都会扣饱食度;行动期间不能吃外卖,必须先撤离。饱食度太低时无法出发。</span></li>
+            </ul>
+          </section>
+          <section class="help-section">
+            <h3>${icon('spark')} 成长、代班与双阵营存档</h3>
+            <ul class="help-list">
+              <li><strong>金币成长</strong><span>在「强化」里提升收益、金色封签率、拿取容差、连击、警戒上限与代班搭子;累计收益达标解锁新点位。</span></li>
+              <li><strong>身份与点位</strong><span>四种身份各有加成与主场点位;点位逐级提高外卖价值与节奏。</span></li>
+              <li><strong>自动代班</strong><span>代班搭子 Lv.1 解锁,自动按节奏搜打撤;按空格或点「接管代班」切回手动。</span></li>
+              <li><strong>离线代班</strong><span>${offlineLine}</span></li>
+              <li><strong>双阵营与本地存档</strong><span>侧栏顶部可在偷手与抓手之间切换;两阵营存档各自独立储存互不继承;存档只在撤离与配置变更等节点写入,可在开发者工具中直接修改后继续调试。</span></li>
+            </ul>
+          </section>
+        </div>`;
+  }
+
   closeHelp() {
     if (this.modalType !== 'help') return;
     this.closeModal();
@@ -1823,7 +2168,7 @@ export class AppUI {
       : '';
     this.modalRoot.innerHTML = `<div class="modal-backdrop">
       <div class="modal-card offline-card" role="dialog" aria-modal="true" aria-labelledby="offlineTitle">
-        <h2 id="offlineTitle">离线代班收益</h2>
+        <h2 id="offlineTitle">离线${this.state.data.faction === 'catcher' ? '搭档' : '代班'}收益</h2>
         <p class="modal-lead">离开 ${formatDuration(report.elapsedSeconds)}${cappedNote},按 ${formatPercent(DESIGN.OFFLINE_EFFICIENCY, 0)} 效率折算:</p>
         <div class="offline-amount"><span class="coin-dot" aria-hidden="true"></span><strong>+${formatExact(report.coins)}</strong><span>金币</span></div>
         <button class="btn btn-primary btn-wide" id="offlineOkBtn" type="button">收下</button>
@@ -1900,7 +2245,7 @@ export class AppUI {
 
   checkUnlocks() {
     const newly = [];
-    for (const scene of SCENES) {
+    for (const scene of getScenes(this.state.data.faction)) {
       if (isSceneUnlocked(scene, this.state.data) && !this.knownUnlocked.has(scene.id)) {
         this.knownUnlocked.add(scene.id);
         newly.push(scene);

@@ -2858,3 +2858,158 @@ svg.icon {
   color: var(--gold);
 }
 
+/* 浏览器交互约束: 禁止选中、长按菜单、拖拽与整页滚动链,仅保留面板与弹窗纵向滚动 */
+html,
+body,
+#app {
+  -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
+  touch-action: manipulation;
+  overscroll-behavior: none;
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
+  -webkit-user-drag: none;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.stage {
+  touch-action: none;
+}
+
+.panel-body,
+.help-card,
+.modal-backdrop {
+  touch-action: pan-y;
+  overscroll-behavior: contain;
+}
+
+/* 双阵营界面: 顶部阵营标记、侧栏切换、精力补给 */
+.faction-mark {
+  display: grid;
+  place-items: center;
+  width: 18px;
+  height: 18px;
+  color: var(--scene-accent);
+  flex: none;
+}
+
+.faction-mark .icon {
+  width: 18px;
+  height: 18px;
+}
+
+.faction-tag {
+  flex: none;
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: rgba(var(--ink-rgb), 0.08);
+  color: var(--text-soft);
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+}
+
+.faction-bar {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+  margin-bottom: 8px;
+}
+
+.faction-option {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  min-width: 0;
+  padding: 9px 10px;
+  border-radius: 14px;
+  border: 1px solid var(--line);
+  background: rgba(var(--ink-rgb), 0.035);
+  color: var(--text-soft);
+  text-align: left;
+  cursor: pointer;
+  transition: border-color 0.18s, background 0.18s, color 0.18s;
+}
+
+.faction-option:hover {
+  border-color: var(--line-strong);
+  background: rgba(var(--ink-rgb), 0.06);
+}
+
+.faction-option.is-active {
+  border-color: var(--gold);
+  background: linear-gradient(150deg, rgba(var(--ink-rgb), 0.08), rgba(var(--gold-soft), 0.22));
+  color: var(--text);
+  box-shadow: inset 0 0 0 1px var(--gold);
+}
+
+.faction-option-icon {
+  display: grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  border-radius: 9px;
+  background: rgba(var(--ink-rgb), 0.08);
+  flex: none;
+}
+
+.faction-option-icon .icon {
+  width: 16px;
+  height: 16px;
+}
+
+.faction-option-text {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  line-height: 1.25;
+}
+
+.faction-option-text strong {
+  font-size: 13px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.faction-option-text small {
+  font-size: 10.5px;
+  color: var(--muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.faction-note {
+  margin: -2px 0 10px;
+  color: var(--muted);
+  font-size: 11px;
+  text-align: center;
+}
+
+.meal-btn {
+  width: 100%;
+  margin-top: 9px;
+  padding: 8px 10px;
+  border-radius: 12px;
+  border: 1px solid var(--line-strong);
+  background: rgba(var(--ink-rgb), 0.045);
+  color: var(--text-soft);
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background 0.18s, border-color 0.18s, opacity 0.18s;
+}
+
+.meal-btn:hover:not(:disabled) {
+  border-color: var(--gold);
+  background: rgba(var(--gold-soft), 0.26);
+  color: var(--text);
+}
+
+.meal-btn:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+
+

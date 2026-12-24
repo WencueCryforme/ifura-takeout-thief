@@ -2,7 +2,7 @@
 <html lang="zh-CN">
   <head>
     <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, minimum-scale=1.0, user-scalable=no, viewport-fit=cover, shrink-to-fit=no" />
     <meta name="theme-color" content="#070a14" />
     <meta name="description" content="假如你是一名外卖偷手: 纯前端 Three.js 第一人称情景休闲游戏。" />
     <title>假如你是一名外卖偷手</title>
@@ -17,8 +17,10 @@
 
         <div class="stage-top">
           <div class="stage-badge">
+            <span class="faction-mark" id="factionMark" aria-hidden="true"></span>
+            <span class="faction-tag" id="factionTag">抓手</span>
             <span class="live-dot" aria-hidden="true"></span>
-            <strong id="stageSceneName">大学宿舍楼下</strong>
+            <strong id="stageSceneName">大学宿舍楼下值守点</strong>
           </div>
           <div class="stage-actions">
             <button class="icon-btn panel-btn" id="panelBtn" type="button" aria-label="打开设置" aria-expanded="false" aria-controls="sidePanel" title="设置">
@@ -73,35 +75,35 @@
         <section class="shift-hud" id="shiftHud" aria-label="行动状态" hidden>
           <div class="shift-top">
             <div class="hud-chip">
-              <small>本轮估值</small>
+              <small id="hudEarnedLabel">本轮估值</small>
               <strong class="hud-number"><i class="coin-dot" aria-hidden="true"></i><span id="hudEarned">0</span></strong>
             </div>
             <div class="hud-chip">
-              <small>连击</small>
+              <small id="hudComboLabel">连击</small>
               <strong class="hud-number"><span id="hudCombo">×0</span><em id="hudComboBonus">+0%</em></strong>
             </div>
             <div class="hud-chip">
-              <small>进度</small>
+              <small id="hudProgressLabel">进度</small>
               <strong class="hud-number"><span id="hudProgress">0 / 8</span></strong>
             </div>
             <div class="hud-chip">
-              <small>饱食度</small>
+              <small id="hudSatiationLabel">饱食度</small>
               <strong class="hud-number"><span id="hudSatiation">65 / 100</span></strong>
             </div>
             <div class="hud-chip hud-chip-alert" id="hudAlertChip">
-              <small>警戒</small>
+              <small id="hudAlertLabel">警戒</small>
               <div class="alert-pips" id="alertPips" aria-label="警戒值"></div>
             </div>
           </div>
 
           <div class="hud-status">
             <div class="status-chip loot-chip" id="lootChip">
-              <span class="status-label">本轮战利品</span>
+              <span class="status-label" id="lootChipLabel">本轮战利品</span>
               <strong id="lootChipValue">0 份</strong>
             </div>
             <div class="status-chip watcher-chip is-safe" id="watcherChip">
               <span class="watcher-dot" aria-hidden="true"></span>
-              <span class="status-label">视线</span>
+              <span class="status-label" id="watcherChipLabel">视线</span>
               <strong id="watcherText">背身安全</strong>
             </div>
             <div class="status-chip risk-chip" id="riskChip" hidden>
@@ -128,6 +130,18 @@
           </button>
         </header>
 
+        <section class="faction-bar" id="factionBar" aria-label="阵营切换">
+          <button class="faction-option" type="button" data-faction="catcher" aria-pressed="false">
+            <span class="faction-option-icon" data-icon="shield" aria-hidden="true"></span>
+            <span class="faction-option-text"><strong>抓手</strong><small>守点抓现行</small></span>
+          </button>
+          <button class="faction-option" type="button" data-faction="thief" aria-pressed="false">
+            <span class="faction-option-icon" data-icon="mask" aria-hidden="true"></span>
+            <span class="faction-option-text"><strong>偷手</strong><small>搜点顺手牵羊</small></span>
+          </button>
+        </section>
+        <p class="faction-note" id="factionNote">两阵营存档独立,对手由算法接管</p>
+
         <section class="wallet-card" id="walletCard" aria-label="金币与解锁进度">
           <div class="wallet-row">
             <span class="coin-orb" data-icon="coin" aria-hidden="true"></span>
@@ -144,9 +158,10 @@
             </div>
           </div>
           <div class="satiation-line" id="satiationLine">
-            <span>饱食度</span>
+            <span id="satiationLabel">饱食度</span>
             <strong id="panelSatiation">65 / 100</strong>
           </div>
+          <button class="meal-btn" id="mealBtn" type="button" hidden>吃份盒饭恢复精力</button>
         </section>
 
         <nav class="tabs" role="tablist" aria-label="配置面板">
