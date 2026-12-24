@@ -4,8 +4,8 @@ export const DESIGN = Object.freeze({
   APP_SHORT_TITLE: '外卖偷手',
   VERSION: '0.1.0',
   AUTHOR: Object.freeze({
-    name: 'JularDepick',
-    url: 'https://github.com/JularDepick'
+    name: 'WencueCryforme',
+    url: 'https://github.com/WencueCryforme'
   }),
   STORAGE_KEY: 'whatif-ura-takeout-thief.save.v1',
   SAVE_SCHEMA: 1,

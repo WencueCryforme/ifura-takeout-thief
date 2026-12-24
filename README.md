@@ -154,6 +154,6 @@ pnpm test:smoke
 
 ## 作者
 
-[JularDepick](https://github.com/JularDepick)
+[WencueCryforme](https://github.com/WencueCryforme)
 
 源码目录结构见 [src/README.md](./src/README.md)。
