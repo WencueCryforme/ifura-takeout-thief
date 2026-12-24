@@ -1,5 +1,5 @@
-/* 属性强化: 花金币把收益、暴击、容错与自动化逐级抬高 */
-export const UPGRADES = Object.freeze([
+/* 属性强化: 两阵营各有六项强化,共用效果机制与不同文案 */
+const THIEF_UPGRADES = Object.freeze([
   Object.freeze({
     id: 'speed',
     name: '手速',
@@ -68,6 +68,90 @@ export const UPGRADES = Object.freeze([
   })
 ]);
 
-export const UPGRADE_MAP = Object.freeze(
-  Object.fromEntries(UPGRADES.map((upgrade) => [upgrade.id, upgrade]))
-);
+const CATCHER_UPGRADES = Object.freeze([
+  Object.freeze({
+    id: 'speed',
+    name: '眼力',
+    glyph: 'speed',
+    accent: '#6fd6ff',
+    summary: '基础绩效',
+    description: '每级使每次抓获基础绩效 +10%。',
+    baseCost: 30,
+    growth: 1.58,
+    maxLevel: 25
+  }),
+  Object.freeze({
+    id: 'precision',
+    name: '警觉',
+    glyph: 'precision',
+    accent: '#ff7aa8',
+    summary: '贵重外卖率',
+    description: '每级使目标袋出现带封签贵重外卖的概率 +1.2%,按住封签位置抓获可人赃并获。',
+    baseCost: 45,
+    growth: 1.55,
+    maxLevel: 20
+  }),
+  Object.freeze({
+    id: 'footwork',
+    name: '身法',
+    glyph: 'footwork',
+    accent: '#6fd6ff',
+    summary: '动作容差',
+    description: '每级使按中袋子的判定容差与封签判定范围 +4%,抓现行更从容。',
+    baseCost: 40,
+    growth: 1.60,
+    maxLevel: 15
+  }),
+  Object.freeze({
+    id: 'combo',
+    name: '连抓学',
+    glyph: 'combo',
+    accent: '#ff8a5b',
+    summary: '连抓加成',
+    description: '每级使每层连抓加成 +0.25%,每 4 级连抓上限 +1。',
+    baseCost: 55,
+    growth: 1.60,
+    maxLevel: 20
+  }),
+  Object.freeze({
+    id: 'scout',
+    name: '心态',
+    glyph: 'scoutUp',
+    accent: '#8fe3b0',
+    summary: '失职上限',
+    description: '每 3 级使失职上限 +1,能多扛一次放走。',
+    baseCost: 80,
+    growth: 1.80,
+    maxLevel: 15
+  }),
+  Object.freeze({
+    id: 'auto',
+    name: '搭档',
+    glyph: 'auto',
+    accent: '#b39bff',
+    summary: '自动盯梢',
+    description: '解锁后搭档自动盯梢抓现行并带回绩效,升级提高搭档命中率。',
+    baseCost: 180,
+    growth: 1.70,
+    maxLevel: 10
+  })
+]);
+
+export const UPGRADES_BY_FACTION = Object.freeze({
+  thief: THIEF_UPGRADES,
+  catcher: CATCHER_UPGRADES
+});
+
+export const UPGRADES = THIEF_UPGRADES;
+
+export function getUpgrades(faction = 'thief') {
+  return UPGRADES_BY_FACTION[faction] || THIEF_UPGRADES;
+}
+
+export function getUpgradeMap(faction = 'thief') {
+  return Object.freeze(
+    Object.fromEntries(getUpgrades(faction).map((upgrade) => [upgrade.id, upgrade]))
+  );
+}
+
+export const UPGRADE_MAP = getUpgradeMap('thief');

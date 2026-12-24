@@ -8,7 +8,14 @@ export const DESIGN = Object.freeze({
     url: 'https://github.com/WencueCryforme'
   }),
   STORAGE_KEY: 'whatif-ura-takeout-thief.save.v1',
-  SAVE_SCHEMA: 2,
+  META_STORAGE_KEY: 'whatif-ura-takeout-thief.meta.v1',
+  FACTION_STORAGE_KEYS: Object.freeze({
+    catcher: 'whatif-ura-takeout-thief.catcher.v1',
+    thief: 'whatif-ura-takeout-thief.thief.v1'
+  }),
+  SAVE_SCHEMA: 3,
+  CATCHER_MEAL_COST: 20,
+  CATCHER_MEAL_RESTORE: 35,
   SOUND_DEFAULT: true,
   MASTER_VOLUME: 0.42,
   DEFAULT_ROLE_ID: 'student',
@@ -85,5 +92,11 @@ export const BASE_RULES = Object.freeze({
   CRACKDOWN_CHANCE: 0.14,
   PATROL_CHANCE: 0.09,
   LUCKY_CHANCE: 0.10,
-  MAX_RISK_ORDERS: 3
+  MAX_RISK_ORDERS: 3,
+  CATCHER_REACH_MIN_MULT: 0.28,
+  CATCHER_REACH_VAR_MULT: 0.10,
+  CATCHER_RISK_REACH_MULT: 0.82,
+  CATCHER_RISK_HIDE_MULT: 0.85,
+  CATCHER_LUCKY_REACH_MULT: 1.35,
+  CATCHER_LUCKY_WARN_MULT: 1.2
 });

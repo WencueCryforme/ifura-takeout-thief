@@ -1,8 +1,8 @@
 /* 核心数值公式: 纯函数,便于测试与界面预览共用 */
 import { BASE_RULES, DESIGN } from '../config/design.js';
-import { ROLE_MAP, ROLES } from '../config/roles.js';
-import { SCENES, SCENE_MAP } from '../config/scenes.js';
-import { UPGRADE_MAP } from '../config/upgrades.js';
+import { getRoleMap, getRoles } from '../config/roles.js';
+import { getSceneMap, getScenes } from '../config/scenes.js';
+import { getUpgradeMap, getUpgrades } from '../config/upgrades.js';
 import { TRAIT_MAP } from '../config/loot.js';
 
 export function clamp(value, min, max) {
@@ -21,20 +21,28 @@ export function isSceneUnlocked(scene, state) {
   return Number(state?.totalEarned || 0) >= scene.unlockAt;
 }
 
+function getFactionId(state) {
+  return state?.faction === 'catcher' ? 'catcher' : 'thief';
+}
+
 export function getUnlockedScenes(state) {
-  return SCENES.filter((scene) => isSceneUnlocked(scene, state));
+  return getScenes(getFactionId(state)).filter((scene) => isSceneUnlocked(scene, state));
 }
 
 export function getNextLockedScene(state) {
-  return SCENES.find((scene) => !isSceneUnlocked(scene, state)) || null;
+  return getScenes(getFactionId(state)).find((scene) => !isSceneUnlocked(scene, state)) || null;
 }
 
 export function getRole(state) {
-  return ROLE_MAP[state?.roleId] || ROLES[0];
+  const faction = getFactionId(state);
+  const map = getRoleMap(faction);
+  return map[state?.roleId] || getRoles(faction)[0];
 }
 
 export function getScene(state) {
-  return SCENE_MAP[state?.sceneId] || SCENES[0];
+  const faction = getFactionId(state);
+  const map = getSceneMap(faction);
+  return map[state?.sceneId] || getScenes(faction)[0];
 }
 
 export function getAttributes(state) {
@@ -57,6 +65,7 @@ export function hasTrait(state, traitId) {
 }
 
 export function getModifiers(state) {
+  const faction = getFactionId(state);
   const role = getRole(state);
   const scene = getScene(state);
   const attributes = getAttributes(state);
@@ -127,6 +136,7 @@ export function getModifiers(state) {
   );
 
   return {
+    faction,
     role,
     scene,
     attributes,
@@ -171,8 +181,56 @@ export function getAutoHitRateForLevel(level) {
 }
 
 export function describeUpgrade(upgradeId, level, mods) {
-  const upgrade = UPGRADE_MAP[upgradeId];
+  const faction = mods?.faction === 'catcher' ? 'catcher' : 'thief';
+  const upgrade = getUpgradeMap(faction)[upgradeId]
+    || getUpgrades(faction).find((item) => item.id === upgradeId);
+  if (!upgrade) return { current: '', next: '' };
   const nextLevel = Math.min(upgrade.maxLevel, level + 1);
+  if (faction === 'catcher') {
+    switch (upgradeId) {
+      case 'speed':
+        return {
+          current: `基础绩效 +${level * 10}%`,
+          next: `基础绩效 +${nextLevel * 10}%`
+        };
+      case 'precision':
+        return {
+          current: `贵重外卖率 +${(level * 1.2).toFixed(1)}%`,
+          next: `贵重外卖率 +${(nextLevel * 1.2).toFixed(1)}%`
+        };
+      case 'footwork':
+        return {
+          current: `动作容差 +${level * 4}%`,
+          next: `动作容差 +${nextLevel * 4}%`
+        };
+      case 'combo': {
+        const roleMult = mods?.comboBonusMult || 1;
+        const currentStep = (BASE_RULES.BASE_COMBO_STEP + BASE_RULES.COMBO_STEP_PER_LEVEL * level) * roleMult;
+        const nextStep = (BASE_RULES.BASE_COMBO_STEP + BASE_RULES.COMBO_STEP_PER_LEVEL * nextLevel) * roleMult;
+        const currentCap = BASE_RULES.BASE_COMBO_CAP + Math.floor(level / BASE_RULES.COMBO_CAP_EVERY_LEVELS);
+        const nextCap = BASE_RULES.BASE_COMBO_CAP + Math.floor(nextLevel / BASE_RULES.COMBO_CAP_EVERY_LEVELS);
+        return {
+          current: `${(currentStep * 100).toFixed(2)}% / 层 · 上限 ${currentCap}`,
+          next: `${(nextStep * 100).toFixed(2)}% / 层 · 上限 ${nextCap}`
+        };
+      }
+      case 'scout': {
+        const currentExtra = Math.floor(level / BASE_RULES.SCOUT_ALERT_EVERY_LEVELS);
+        const nextExtra = Math.floor(nextLevel / BASE_RULES.SCOUT_ALERT_EVERY_LEVELS);
+        return {
+          current: `失职上限 +${currentExtra}`,
+          next: `失职上限 +${nextExtra}`
+        };
+      }
+      case 'auto':
+        return {
+          current: level >= 1 ? `搭档命中率 ${Math.round(getAutoHitRateForLevel(level) * 100)}%` : '未解锁自动搭档',
+          next: `搭档命中率 ${Math.round(getAutoHitRateForLevel(nextLevel) * 100)}%`
+        };
+      default:
+        return { current: '', next: '' };
+    }
+  }
   switch (upgradeId) {
     case 'speed':
       return {

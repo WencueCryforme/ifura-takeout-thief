@@ -1,8 +1,9 @@
-/* 本地存档与玩家数据: 写入收敛到撤离与配置节点,便于浏览器调试与存档修改 */
+/* 本地存档与玩家数据: 双阵营独立存档,偏好存于元信息,写入收敛到行动结束与配置节点 */
 import { DESIGN } from '../config/design.js';
-import { ROLE_MAP } from '../config/roles.js';
-import { SCENES, SCENE_MAP } from '../config/scenes.js';
-import { UPGRADES, UPGRADE_MAP } from '../config/upgrades.js';
+import { DEFAULT_FACTION, normalizeFaction } from '../config/factions.js';
+import { getRoleMap } from '../config/roles.js';
+import { getSceneMap, getScenes } from '../config/scenes.js';
+import { getUpgrades } from '../config/upgrades.js';
 import { ATTRIBUTE_INFO, LOOT_MAP, TRAIT_MAP, rollLootKind } from '../config/loot.js';
 import {
   calcOfflineCoins,
@@ -36,14 +37,16 @@ function toSafeNumber(value, fallback = 0) {
   return Math.max(0, number);
 }
 
-export function createDefaultState(now = Date.now()) {
+export function createDefaultState(now = Date.now(), faction = DEFAULT_FACTION) {
+  const factionId = normalizeFaction(faction);
   return {
     schema: DESIGN.SAVE_SCHEMA,
+    faction: factionId,
     wallet: 0,
     totalEarned: 0,
     roleId: DESIGN.DEFAULT_ROLE_ID,
     sceneId: DESIGN.DEFAULT_SCENE_ID,
-    upgrades: Object.fromEntries(UPGRADES.map((upgrade) => [upgrade.id, 0])),
+    upgrades: Object.fromEntries(getUpgrades(factionId).map((upgrade) => [upgrade.id, 0])),
     satiation: 65,
     attributes: { stamina: 0, agility: 0, nerve: 0, luck: 0 },
     traits: [],
@@ -86,20 +89,24 @@ function sanitizeBackpack(raw) {
   });
 }
 
-export function sanitizeState(raw, now = Date.now()) {
-  const clean = createDefaultState(now);
+export function sanitizeState(raw, now = Date.now(), faction = DEFAULT_FACTION) {
+  const factionId = normalizeFaction(faction);
+  const clean = createDefaultState(now, factionId);
   if (!raw || typeof raw !== 'object') return clean;
 
   clean.wallet = toSafeInt(raw.wallet, 0);
   clean.totalEarned = Math.max(toSafeInt(raw.totalEarned, 0), clean.wallet);
-  clean.roleId = ROLE_MAP[raw.roleId] ? raw.roleId : clean.roleId;
+  const roleMap = getRoleMap(factionId);
+  clean.roleId = roleMap[raw.roleId] ? raw.roleId : clean.roleId;
 
-  for (const upgrade of UPGRADES) {
+  const upgradeMap = Object.fromEntries(getUpgrades(factionId).map((upgrade) => [upgrade.id, upgrade]));
+  for (const upgrade of Object.values(upgradeMap)) {
     const level = toSafeInt(raw.upgrades?.[upgrade.id], 0);
     clean.upgrades[upgrade.id] = Math.min(upgrade.maxLevel, level);
   }
 
-  const scene = SCENE_MAP[raw.sceneId];
+  const sceneMap = getSceneMap(factionId);
+  const scene = sceneMap[raw.sceneId];
   clean.sceneId = scene && isSceneUnlocked(scene, clean) ? scene.id : clean.sceneId;
 
   const rawStats = raw.stats && typeof raw.stats === 'object' ? raw.stats : {};
@@ -108,16 +115,21 @@ export function sanitizeState(raw, now = Date.now()) {
   }
   clean.stats.bestCombo = Math.min(999, clean.stats.bestCombo);
 
-  const rawAttributes = raw.attributes && typeof raw.attributes === 'object' ? raw.attributes : {};
-  for (const key of Object.keys(clean.attributes)) {
-    clean.attributes[key] = clamp(toSafeInt(rawAttributes[key], 0), 0, DESIGN.FOOD_ATTR_CAP);
+  if (factionId === 'thief') {
+    const rawAttributes = raw.attributes && typeof raw.attributes === 'object' ? raw.attributes : {};
+    for (const key of Object.keys(clean.attributes)) {
+      clean.attributes[key] = clamp(toSafeInt(rawAttributes[key], 0), 0, DESIGN.FOOD_ATTR_CAP);
+    }
+    clean.traits = Array.isArray(raw.traits)
+      ? [...new Set(raw.traits.filter((id) => Boolean(TRAIT_MAP[id])))].slice(0, DESIGN.MAX_TRAITS)
+      : [];
+    clean.backpack = sanitizeBackpack(raw.backpack);
+  } else {
+    clean.attributes = { stamina: 0, agility: 0, nerve: 0, luck: 0 };
+    clean.traits = [];
+    clean.backpack = [];
   }
 
-  clean.traits = Array.isArray(raw.traits)
-    ? [...new Set(raw.traits.filter((id) => Boolean(TRAIT_MAP[id])))].slice(0, DESIGN.MAX_TRAITS)
-    : [];
-
-  clean.backpack = sanitizeBackpack(raw.backpack);
   clean.soundOn = typeof raw.soundOn === 'boolean' ? raw.soundOn : DESIGN.SOUND_DEFAULT;
   clean.themeMode = raw.themeMode === 'dark' ? 'dark' : 'light';
   clean.lastSeenAt = toSafeNumber(raw.lastSeenAt, now) || now;
@@ -132,19 +144,109 @@ export class GameState {
   constructor(storage = globalThis.localStorage, options = {}) {
     this.storage = storage;
     this.rng = typeof options.rng === 'function' ? options.rng : Math.random;
-    this.data = createDefaultState();
+    this.data = createDefaultState(Date.now(), DEFAULT_FACTION);
     this.offlineReport = null;
     this.saveAvailable = true;
     this.lastSavedText = null;
+    this.lastMetaText = null;
+    this.meta = {
+      faction: DEFAULT_FACTION,
+      soundOn: DESIGN.SOUND_DEFAULT,
+      themeMode: 'light'
+    };
+    this.migrateLegacy();
+    this.loadMeta();
+    if (options.faction) {
+      const forced = normalizeFaction(options.faction);
+      if (forced !== this.meta.faction) {
+        this.meta.faction = forced;
+        this.writeMeta();
+      }
+    }
     this.load();
+  }
+
+  get faction() {
+    return this.meta.faction;
+  }
+
+  /* 旧版单存档只有偷手数据,迁移到偷手独立存档,默认阵营仍为抓手 */
+  migrateLegacy() {
+    if (!this.storage) return;
+    try {
+      const legacyText = this.storage.getItem(DESIGN.STORAGE_KEY);
+      if (!legacyText) return;
+      if (!this.storage.getItem(DESIGN.FACTION_STORAGE_KEYS.thief)) {
+        const legacy = JSON.parse(legacyText);
+        if (legacy && typeof legacy === 'object') {
+          legacy.faction = 'thief';
+          legacy.schema = DESIGN.SAVE_SCHEMA;
+          this.storage.setItem(DESIGN.FACTION_STORAGE_KEYS.thief, JSON.stringify(legacy));
+        }
+      }
+    } catch {
+      this.saveAvailable = false;
+    }
+  }
+
+  loadMeta() {
+    let meta = null;
+    let legacy = null;
+    try {
+      const metaText = this.storage?.getItem(DESIGN.META_STORAGE_KEY);
+      if (metaText) {
+        meta = JSON.parse(metaText);
+        this.lastMetaText = metaText;
+      }
+      const legacyText = this.storage?.getItem(DESIGN.STORAGE_KEY);
+      if (legacyText) legacy = JSON.parse(legacyText);
+    } catch {
+      meta = null;
+      this.saveAvailable = false;
+    }
+    const soundOn = typeof meta?.soundOn === 'boolean'
+      ? meta.soundOn
+      : typeof legacy?.soundOn === 'boolean'
+        ? legacy.soundOn
+        : DESIGN.SOUND_DEFAULT;
+    const themeMode = meta?.themeMode === 'dark' || legacy?.themeMode === 'dark' ? 'dark' : 'light';
+    this.meta = {
+      faction: normalizeFaction(meta?.faction ?? DEFAULT_FACTION),
+      soundOn,
+      themeMode
+    };
+    this.applyMetaToData();
+  }
+
+  applyMetaToData() {
+    this.data.faction = this.meta.faction;
+    this.data.soundOn = this.meta.soundOn;
+    this.data.themeMode = this.meta.themeMode;
+  }
+
+  writeMeta() {
+    if (!this.storage) return;
+    try {
+      const metaText = JSON.stringify(this.meta);
+      this.storage.setItem(DESIGN.META_STORAGE_KEY, metaText);
+      this.lastMetaText = metaText;
+    } catch {
+      this.saveAvailable = false;
+    }
+  }
+
+  storageKey(faction = this.meta.faction) {
+    return DESIGN.FACTION_STORAGE_KEYS[faction] || DESIGN.FACTION_STORAGE_KEYS[DEFAULT_FACTION];
   }
 
   load() {
     const now = Date.now();
+    const faction = this.meta.faction;
+    const key = this.storageKey(faction);
     let raw = null;
     let text = null;
     try {
-      text = this.storage?.getItem(DESIGN.STORAGE_KEY);
+      text = this.storage?.getItem(key);
       if (text) raw = JSON.parse(text);
     } catch {
       raw = null;
@@ -153,7 +255,8 @@ export class GameState {
 
     if (raw && typeof raw === 'object') {
       this.lastSavedText = text;
-      this.data = sanitizeState(raw, now);
+      this.data = sanitizeState(raw, now, faction);
+      this.applyMetaToData();
       if (this.data.autoEnabled && isAutoUnlocked(this.data)) {
         const elapsed = Math.floor((now - (Number(raw.lastSeenAt) || now)) / 1000);
         const offlineCoins = calcOfflineCoins(getModifiers(this.data), elapsed);
@@ -172,17 +275,18 @@ export class GameState {
         }
       }
     } else {
-      this.data = createDefaultState(now);
+      this.data = createDefaultState(now, faction);
+      this.applyMetaToData();
       this.save();
     }
     this.data.lastSeenAt = now;
   }
 
-  /* 检测浏览器控制台或外部标签页对本地存档的直接修改,避免被旧内存覆盖 */
+  /* 检测浏览器控制台或外部标签页对当前阵营存档的直接修改,避免被旧内存覆盖 */
   syncExternal() {
     let text = null;
     try {
-      text = this.storage?.getItem(DESIGN.STORAGE_KEY) ?? null;
+      text = this.storage?.getItem(this.storageKey()) ?? null;
     } catch {
       this.saveAvailable = false;
       return false;
@@ -195,30 +299,46 @@ export class GameState {
       return false;
     }
     if (!raw || typeof raw !== 'object') return false;
-    this.data = sanitizeState(raw);
+    this.data = sanitizeState(raw, Date.now(), this.meta.faction);
+    this.applyMetaToData();
     this.lastSavedText = text;
     return true;
   }
 
   save() {
     this.syncExternal();
+    this.applyMetaToData();
     this.data.lastSeenAt = Date.now();
     try {
       const text = JSON.stringify(this.data);
-      this.storage?.setItem(DESIGN.STORAGE_KEY, text);
+      this.storage?.setItem(this.storageKey(), text);
       this.lastSavedText = text;
+      const metaText = JSON.stringify(this.meta);
+      if (metaText !== this.lastMetaText) {
+        this.storage?.setItem(DESIGN.META_STORAGE_KEY, metaText);
+        this.lastMetaText = metaText;
+      }
       this.saveAvailable = true;
     } catch {
       this.saveAvailable = false;
     }
   }
 
+  /* 切换阵营: 先保存当前阵营,再读取目标阵营独立存档,偏好保持通用 */
+  switchFaction(next) {
+    const target = normalizeFaction(next);
+    if (target === this.meta.faction) return false;
+    this.save();
+    this.meta.faction = target;
+    this.writeMeta();
+    this.offlineReport = null;
+    this.load();
+    return true;
+  }
+
   reset() {
-    const keepSound = this.data.soundOn;
-    const keepTheme = this.data.themeMode;
-    this.data = createDefaultState();
-    this.data.soundOn = keepSound;
-    this.data.themeMode = keepTheme;
+    this.data = createDefaultState(Date.now(), this.meta.faction);
+    this.applyMetaToData();
     this.offlineReport = null;
     this.save();
   }
@@ -230,14 +350,14 @@ export class GameState {
   }
 
   selectRole(roleId) {
-    if (!ROLE_MAP[roleId]) return false;
+    if (!getRoleMap(this.meta.faction)[roleId]) return false;
     this.data.roleId = roleId;
     this.save();
     return true;
   }
 
   selectScene(sceneId) {
-    const scene = SCENE_MAP[sceneId];
+    const scene = getSceneMap(this.meta.faction)[sceneId];
     if (!scene || !isSceneUnlocked(scene, this.data)) return false;
     this.data.sceneId = sceneId;
     this.save();
@@ -245,7 +365,7 @@ export class GameState {
   }
 
   buyUpgrade(upgradeId) {
-    const upgrade = UPGRADE_MAP[upgradeId];
+    const upgrade = getUpgrades(this.meta.faction).find((item) => item.id === upgradeId);
     if (!upgrade) return { ok: false, reason: 'missing' };
     const level = getUpgradeLevel(this.data, upgradeId);
     if (level >= upgrade.maxLevel) {
@@ -274,16 +394,39 @@ export class GameState {
   }
 
   setSoundOn(enabled) {
-    this.data.soundOn = Boolean(enabled);
+    this.meta.soundOn = Boolean(enabled);
+    this.data.soundOn = this.meta.soundOn;
     this.save();
   }
 
   setThemeMode(mode) {
     const next = mode === 'dark' ? 'dark' : 'light';
-    if (this.data.themeMode === next) return false;
+    if (this.meta.themeMode === next) return false;
+    this.meta.themeMode = next;
     this.data.themeMode = next;
     this.save();
     return true;
+  }
+
+  /* 抓手精力耗尽时用金币买份盒饭恢复,与偷手背包食用相互独立 */
+  buyMeal() {
+    if (this.meta.faction !== 'catcher') return { ok: false, reason: 'faction' };
+    const mods = getModifiers(this.data);
+    if (this.data.satiation >= mods.maxSatiation) {
+      return { ok: false, reason: 'full' };
+    }
+    if (this.data.wallet < DESIGN.CATCHER_MEAL_COST) {
+      return { ok: false, reason: 'poor', shortfall: DESIGN.CATCHER_MEAL_COST - this.data.wallet };
+    }
+    const before = this.data.satiation;
+    this.data.wallet -= DESIGN.CATCHER_MEAL_COST;
+    this.data.satiation = Math.min(mods.maxSatiation, this.data.satiation + DESIGN.CATCHER_MEAL_RESTORE);
+    this.save();
+    return {
+      ok: true,
+      cost: DESIGN.CATCHER_MEAL_COST,
+      restored: this.data.satiation - before
+    };
   }
 
   creditCoins(amount) {
@@ -335,6 +478,7 @@ export class GameState {
   }
 
   addLoot(items) {
+    if (this.meta.faction !== 'thief') return 0;
     let added = 0;
     for (const item of items) {
       if (this.data.backpack.length >= DESIGN.MAX_BACKPACK) break;
@@ -354,6 +498,7 @@ export class GameState {
   }
 
   sellItem(itemId) {
+    if (this.meta.faction !== 'thief') return { ok: false, reason: 'faction' };
     const index = this.data.backpack.findIndex((item) => item.id === itemId);
     if (index < 0) return { ok: false, reason: 'missing' };
     const mods = getModifiers(this.data);
@@ -391,6 +536,7 @@ export class GameState {
   }
 
   eatItem(itemId) {
+    if (this.meta.faction !== 'thief') return { ok: false, reason: 'faction' };
     const mods = getModifiers(this.data);
     if (this.data.satiation >= mods.maxSatiation) {
       return { ok: false, reason: 'full' };
@@ -422,7 +568,8 @@ export class GameState {
   }
 
   getUnlockedSceneCount() {
-    return SCENES.filter((scene) => isSceneUnlocked(scene, this.data)).length;
+    const scenes = getScenes(this.meta.faction);
+    return scenes.filter((scene) => isSceneUnlocked(scene, this.data)).length;
   }
 
   get heldAttributes() {
