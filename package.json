@@ -1,0 +1,20 @@
+{
+  "name": "whatif-ura-takeout-thief",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "假如你是一名外卖偷手 - 纯前端 Three.js 情景休闲游戏",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "preview": "vite preview",
+    "test:smoke": "node scripts/smoke-test.mjs"
+  },
+  "dependencies": {
+    "three": "^0.180.0"
+  },
+  "devDependencies": {
+    "playwright-core": "^1.55.0",
+    "vite": "^7.1.0"
+  }
+}

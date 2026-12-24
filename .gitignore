@@ -1,0 +1,35 @@
+# Agent Runtime
+AGENTS.md
+AGENTS.project.md
+.agent/
+.agents/
+version.index.md
+.workbuddy/
+
+# temporary
+temp/
+tmp/
+
+# dependencies
+node_modules/
+.pnpm-store/
+
+# build & release
+build/
+dist/
+release/
+releases/
+
+# local tooling
+.vite/
+*.log
+
+# docs for some versions
+v*-*.md
+
+# editor & os
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/*
+!.vscode/extensions.json

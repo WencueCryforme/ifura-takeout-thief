@@ -1,0 +1,183 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <meta name="theme-color" content="#070a14" />
+    <meta name="description" content="假如你是一名外卖偷手: 纯前端 Three.js 第一人称情景休闲游戏。" />
+    <title>假如你是一名外卖偷手</title>
+    <link rel="icon" type="image/svg+xml" href="./favicon.svg" />
+  </head>
+  <body>
+    <div id="app" class="app" data-mode="idle">
+      <main class="stage" id="stage" data-theme="university">
+        <canvas id="world" aria-hidden="true"></canvas>
+        <div class="stage-vignette" aria-hidden="true"></div>
+        <div class="danger-overlay" id="dangerOverlay" aria-hidden="true"></div>
+
+        <div class="stage-top">
+          <div class="stage-badge">
+            <span class="live-dot" aria-hidden="true"></span>
+            <strong id="stageSceneName">大学宿舍楼下</strong>
+          </div>
+          <div class="stage-actions">
+            <button class="icon-btn panel-btn" id="panelBtn" type="button" aria-label="打开设置" aria-expanded="false" aria-controls="sidePanel" title="设置">
+              <span data-icon="settings"></span>
+            </button>
+            <button class="icon-btn" id="soundBtn" type="button" aria-label="关闭声音与音乐" title="声音与音乐">
+              <span data-icon="volume"></span>
+            </button>
+            <button class="icon-btn" id="helpBtn" type="button" aria-label="玩法说明" title="玩法说明">
+              <span data-icon="help"></span>
+            </button>
+          </div>
+        </div>
+
+        <div class="float-layer" id="floatLayer" aria-hidden="true"></div>
+        <div class="stage-flash" id="stageFlash" aria-hidden="true"></div>
+
+        <div class="tag-loupe" id="tagLoupe" hidden aria-live="polite">
+          <span class="loupe-bag" id="loupeBag">1 号袋</span>
+          <span class="loupe-platform" id="loupePlatform">美团</span>
+          <span class="loupe-tail-label">尾号</span>
+          <strong class="loupe-tail" id="loupeTail">00</strong>
+        </div>
+        <div class="hold-ring" id="holdRing" hidden aria-hidden="true">
+          <svg viewBox="0 0 64 64">
+            <circle cx="32" cy="32" r="26" class="hold-ring-track" />
+            <circle cx="32" cy="32" r="26" class="hold-ring-progress" id="holdRingProgress" />
+          </svg>
+        </div>
+        <div class="aim-hint" id="aimHint" hidden></div>
+
+        <div class="event-banner" id="eventBanner" hidden aria-live="polite">
+          <span class="event-icon" id="eventIcon" data-icon="alert" aria-hidden="true"></span>
+          <div class="event-copy">
+            <strong id="eventTitle"></strong>
+            <p id="eventText"></p>
+          </div>
+        </div>
+
+        <div class="idle-bar" id="idleBar">
+          <div class="idle-wallet" aria-label="当前金币">
+            <span class="coin-orb coin-orb-sm" data-icon="coin" aria-hidden="true"></span>
+            <strong id="mobileWalletValue">0</strong>
+          </div>
+          <div class="idle-actions">
+            <button class="auto-toggle" id="autoToggle" type="button" aria-pressed="false">
+              <span class="switch"><i></i></span>
+              <span id="autoToggleText">自动代班</span>
+            </button>
+            <button class="cta-btn" id="startBtn" type="button">
+              <span id="startBtnLabel">开始蹲点</span>
+            </button>
+          </div>
+        </div>
+
+        <section class="shift-hud" id="shiftHud" aria-label="班次状态" hidden>
+          <div class="shift-top">
+            <div class="hud-chip">
+              <small>本班收益</small>
+              <strong class="hud-number"><i class="coin-dot" aria-hidden="true"></i><span id="hudEarned">0</span></strong>
+            </div>
+            <div class="hud-chip">
+              <small>连击</small>
+              <strong class="hud-number"><span id="hudCombo">×0</span><em id="hudComboBonus">+0%</em></strong>
+            </div>
+            <div class="hud-chip">
+              <small>进度</small>
+              <strong class="hud-number"><span id="hudProgress">0 / 8</span></strong>
+            </div>
+            <div class="hud-chip hud-chip-alert" id="hudAlertChip">
+              <small>警戒</small>
+              <div class="alert-pips" id="alertPips" aria-label="警戒值"></div>
+            </div>
+          </div>
+
+          <div class="hud-status">
+            <div class="status-chip order-chip" id="orderChip">
+              <span class="status-label">取餐单</span>
+              <strong id="orderTarget">2 号袋 · 尾号 00</strong>
+              <span class="seal-tag" id="orderSeal" hidden><span data-icon="spark" aria-hidden="true"></span>金色封签</span>
+            </div>
+            <div class="status-chip watcher-chip is-safe" id="watcherChip">
+              <span class="watcher-dot" aria-hidden="true"></span>
+              <span class="status-label">视线</span>
+              <strong id="watcherText">背身安全</strong>
+            </div>
+            <div class="status-chip risk-chip" id="riskChip" hidden>
+              <span class="status-label">风声</span>
+              <strong id="riskText">严查中</strong>
+            </div>
+          </div>
+
+          <div class="shift-dock">
+            <button class="takeover-btn" id="takeoverBtn" type="button" hidden>接管代班</button>
+            <button class="ghost-btn" id="cashOutBtn" type="button">收工结算</button>
+          </div>
+        </section>
+      </main>
+
+      <button class="sheet-backdrop" id="sheetBackdrop" type="button" aria-label="关闭设置" tabindex="-1"></button>
+
+      <aside class="side-panel" id="sidePanel" aria-label="配置">
+        <header class="brand">
+          <span class="brand-mark" data-icon="catMark" aria-hidden="true"></span>
+          <h1 id="brandTitle">外卖偷手</h1>
+          <button class="sheet-close" id="panelCloseBtn" type="button" aria-label="关闭设置">
+            <span data-icon="close"></span>
+          </button>
+        </header>
+
+        <section class="wallet-card" id="walletCard" aria-label="金币与解锁进度">
+          <div class="wallet-row">
+            <span class="coin-orb" data-icon="coin" aria-hidden="true"></span>
+            <strong class="wallet-value" id="walletValue">0</strong>
+            <span class="wallet-unit">金币</span>
+          </div>
+          <div class="wallet-progress">
+            <div class="progress-text">
+              <span id="progressLabel">下一档口</span>
+              <span id="progressValue">0 / 600</span>
+            </div>
+            <div class="progress-track" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" id="progressTrack">
+              <i id="progressBar"></i>
+            </div>
+          </div>
+        </section>
+
+        <nav class="tabs" role="tablist" aria-label="配置面板">
+          <button class="tab is-active" type="button" role="tab" aria-selected="true" data-tab="scenes" id="tabBtnScenes">档口</button>
+          <button class="tab" type="button" role="tab" aria-selected="false" data-tab="roles" id="tabBtnRoles">身份</button>
+          <button class="tab" type="button" role="tab" aria-selected="false" data-tab="upgrades" id="tabBtnUpgrades">强化</button>
+        </nav>
+
+        <div class="shift-lock" id="shiftLock" hidden>
+          <span class="lock-dot" aria-hidden="true"></span>
+          行动进行中,收工后可调整
+        </div>
+
+        <div class="panel-body" id="panelBody">
+          <div class="tab-view" id="tabView"></div>
+        </div>
+
+        <footer class="panel-footer">
+          <span class="author-line">作者 <a id="authorLink" target="_blank" rel="noopener noreferrer">JularDepick</a></span>
+        </footer>
+      </aside>
+
+      <div class="toast-layer" id="toastLayer" aria-live="polite"></div>
+      <div id="modalRoot"></div>
+
+      <div id="webglFallback" class="webgl-fallback" hidden>
+        <strong>3D 场景没能启动</strong>
+        <p>当前设备或浏览器没有可用的 WebGL,请开启硬件加速或换用支持 WebGL 的浏览器。</p>
+      </div>
+    </div>
+
+    <noscript>
+      <div class="noscript">本游戏需要启用 JavaScript 才能运行。</div>
+    </noscript>
+    <script type="module" src="/src/main.js"></script>
+  </body>
+</html>
