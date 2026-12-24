@@ -27,6 +27,9 @@
             <button class="icon-btn" id="soundBtn" type="button" aria-label="关闭声音与音乐" title="声音与音乐">
               <span data-icon="volume"></span>
             </button>
+            <button class="icon-btn" id="themeBtn" type="button" aria-label="切换暗色主题" title="切换亮色暗色主题">
+              <span data-icon="moon"></span>
+            </button>
             <button class="icon-btn" id="helpBtn" type="button" aria-label="玩法说明" title="玩法说明">
               <span data-icon="help"></span>
             </button>
@@ -36,11 +39,12 @@
         <div class="float-layer" id="floatLayer" aria-hidden="true"></div>
         <div class="stage-flash" id="stageFlash" aria-hidden="true"></div>
 
+        <div class="notice-stack" id="noticeStack" aria-live="polite"></div>
+
         <div class="tag-loupe" id="tagLoupe" hidden aria-live="polite">
           <span class="loupe-bag" id="loupeBag">1 号袋</span>
           <span class="loupe-platform" id="loupePlatform">美团</span>
-          <span class="loupe-tail-label">尾号</span>
-          <strong class="loupe-tail" id="loupeTail">00</strong>
+          <strong class="loupe-name" id="loupeName">外卖</strong>
         </div>
         <div class="hold-ring" id="holdRing" hidden aria-hidden="true">
           <svg viewBox="0 0 64 64">
@@ -49,14 +53,6 @@
           </svg>
         </div>
         <div class="aim-hint" id="aimHint" hidden></div>
-
-        <div class="event-banner" id="eventBanner" hidden aria-live="polite">
-          <span class="event-icon" id="eventIcon" data-icon="alert" aria-hidden="true"></span>
-          <div class="event-copy">
-            <strong id="eventTitle"></strong>
-            <p id="eventText"></p>
-          </div>
-        </div>
 
         <div class="idle-bar" id="idleBar">
           <div class="idle-wallet" aria-label="当前金币">
@@ -69,15 +65,15 @@
               <span id="autoToggleText">自动代班</span>
             </button>
             <button class="cta-btn" id="startBtn" type="button">
-              <span id="startBtnLabel">开始蹲点</span>
+              <span id="startBtnLabel">开始搜点</span>
             </button>
           </div>
         </div>
 
-        <section class="shift-hud" id="shiftHud" aria-label="班次状态" hidden>
+        <section class="shift-hud" id="shiftHud" aria-label="行动状态" hidden>
           <div class="shift-top">
             <div class="hud-chip">
-              <small>本班收益</small>
+              <small>本轮估值</small>
               <strong class="hud-number"><i class="coin-dot" aria-hidden="true"></i><span id="hudEarned">0</span></strong>
             </div>
             <div class="hud-chip">
@@ -88,6 +84,10 @@
               <small>进度</small>
               <strong class="hud-number"><span id="hudProgress">0 / 8</span></strong>
             </div>
+            <div class="hud-chip">
+              <small>饱食度</small>
+              <strong class="hud-number"><span id="hudSatiation">65 / 100</span></strong>
+            </div>
             <div class="hud-chip hud-chip-alert" id="hudAlertChip">
               <small>警戒</small>
               <div class="alert-pips" id="alertPips" aria-label="警戒值"></div>
@@ -95,10 +95,9 @@
           </div>
 
           <div class="hud-status">
-            <div class="status-chip order-chip" id="orderChip">
-              <span class="status-label">取餐单</span>
-              <strong id="orderTarget">2 号袋 · 尾号 00</strong>
-              <span class="seal-tag" id="orderSeal" hidden><span data-icon="spark" aria-hidden="true"></span>金色封签</span>
+            <div class="status-chip loot-chip" id="lootChip">
+              <span class="status-label">本轮战利品</span>
+              <strong id="lootChipValue">0 份</strong>
             </div>
             <div class="status-chip watcher-chip is-safe" id="watcherChip">
               <span class="watcher-dot" aria-hidden="true"></span>
@@ -113,7 +112,7 @@
 
           <div class="shift-dock">
             <button class="takeover-btn" id="takeoverBtn" type="button" hidden>接管代班</button>
-            <button class="ghost-btn" id="cashOutBtn" type="button">收工结算</button>
+            <button class="ghost-btn" id="cashOutBtn" type="button">撤离</button>
           </div>
         </section>
       </main>
@@ -137,24 +136,29 @@
           </div>
           <div class="wallet-progress">
             <div class="progress-text">
-              <span id="progressLabel">下一档口</span>
+              <span id="progressLabel">下一点位</span>
               <span id="progressValue">0 / 600</span>
             </div>
             <div class="progress-track" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" id="progressTrack">
               <i id="progressBar"></i>
             </div>
           </div>
+          <div class="satiation-line" id="satiationLine">
+            <span>饱食度</span>
+            <strong id="panelSatiation">65 / 100</strong>
+          </div>
         </section>
 
         <nav class="tabs" role="tablist" aria-label="配置面板">
-          <button class="tab is-active" type="button" role="tab" aria-selected="true" data-tab="scenes" id="tabBtnScenes">档口</button>
+          <button class="tab is-active" type="button" role="tab" aria-selected="true" data-tab="scenes" id="tabBtnScenes">点位</button>
           <button class="tab" type="button" role="tab" aria-selected="false" data-tab="roles" id="tabBtnRoles">身份</button>
+          <button class="tab" type="button" role="tab" aria-selected="false" data-tab="backpack" id="tabBtnBackpack">背包</button>
           <button class="tab" type="button" role="tab" aria-selected="false" data-tab="upgrades" id="tabBtnUpgrades">强化</button>
         </nav>
 
         <div class="shift-lock" id="shiftLock" hidden>
           <span class="lock-dot" aria-hidden="true"></span>
-          行动进行中,收工后可调整
+          行动进行中,撤离后可调整
         </div>
 
         <div class="panel-body" id="panelBody">

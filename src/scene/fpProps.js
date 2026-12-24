@@ -1,4 +1,4 @@
-/* 第一人称近景道具: 取餐架、带尾号小票的外卖袋、金色封签与值班角色 */
+/* 第一人称近景道具: 取餐架、带平台贴纸的外卖袋、金色封签与值班角色 */
 import * as THREE from 'three';
 import {
   addBox,
@@ -18,7 +18,7 @@ export const FP_CAMERA = Object.freeze({
   target: Object.freeze([0, 1.22, 0.06])
 });
 
-/* 外卖平台色卡: 袋上小票顶部色条用 */
+/* 外卖平台色卡: 袋上贴纸顶部色条用,不承载核验信息 */
 export const PLATFORM_STYLE = Object.freeze({
   美团: Object.freeze({ color: '#ffd100', ink: '#1b1500' }),
   饿了么: Object.freeze({ color: '#1e9bff', ink: '#ffffff' }),
@@ -28,7 +28,9 @@ export const PLATFORM_STYLE = Object.freeze({
 const TAG_W = 256;
 const TAG_H = 184;
 
-function drawTag(context, width, height, tail, platform) {
+function drawTag(context, width, height, label = {}) {
+  const platform = label.platform || '外卖';
+  const name = label.name || '外卖';
   const style = PLATFORM_STYLE[platform] || PLATFORM_STYLE['美团'];
   context.clearRect(0, 0, width, height);
   context.fillStyle = '#fff8e8';
@@ -39,18 +41,17 @@ function drawTag(context, width, height, tail, platform) {
   context.font = '800 34px "Microsoft YaHei", "PingFang SC", "Noto Sans SC", sans-serif';
   context.textAlign = 'center';
   context.textBaseline = 'middle';
-  context.fillText(platform || '外卖', width / 2, 30);
+  context.fillText(platform, width / 2, 30);
   context.strokeStyle = 'rgba(20, 16, 8, 0.35)';
   context.lineWidth = 4;
   context.strokeRect(2, 2, width - 4, height - 4);
   context.fillStyle = '#7a6a55';
-  context.font = '700 30px "Microsoft YaHei", "PingFang SC", "Noto Sans SC", sans-serif';
-  context.textAlign = 'left';
-  context.fillText('尾号', 20, 98);
-  context.fillStyle = '#15120c';
-  context.font = '900 104px "DIN Alternate", "Microsoft YaHei", "Arial Black", sans-serif';
+  context.font = '700 24px "Microsoft YaHei", "PingFang SC", "Noto Sans SC", sans-serif';
   context.textAlign = 'center';
-  context.fillText(String(tail ?? '--'), width / 2 + 18, 128);
+  context.fillText('今日外卖', width / 2, 92);
+  context.fillStyle = '#15120c';
+  context.font = '900 48px "Microsoft YaHei", "PingFang SC", "Noto Sans SC", sans-serif';
+  context.fillText(String(name).slice(0, 5), width / 2, 142);
 }
 
 function makeTag() {
@@ -58,17 +59,20 @@ function makeTag() {
   canvas.width = TAG_W;
   canvas.height = TAG_H;
   const context = canvas.getContext('2d');
-  drawTag(context, TAG_W, TAG_H, '--', '美团');
+  drawTag(context, TAG_W, TAG_H, { name: '外卖', platform: '美团' });
   const texture = new THREE.CanvasTexture(canvas);
   texture.colorSpace = THREE.SRGBColorSpace;
   texture.anisotropy = 4;
   const material = new THREE.MeshBasicMaterial({
     map: texture,
     transparent: false,
-    toneMapped: true
+    toneMapped: true,
+    polygonOffset: true,
+    polygonOffsetFactor: -2,
+    polygonOffsetUnits: -2
   });
   const mesh = new THREE.Mesh(new THREE.PlaneGeometry(0.3, 0.215), material);
-  mesh.position.set(0.01, 0.25, 0.159);
+  mesh.position.set(0.01, 0.25, 0.168);
   mesh.castShadow = false;
   mesh.receiveShadow = false;
   return { mesh, canvas, context, texture };
@@ -121,7 +125,7 @@ export function makePickupShelf({
 
   addBox(group, width, 0.09, depth, boardMat, 0, topY - 0.045, 0.02);
   addBox(group, width + 0.06, 0.035, depth + 0.06, frameMat, 0, topY - 0.11, 0.02);
-  addBox(group, width - 0.1, 0.04, 0.03, glowMat(accent), 0, topY - 0.092, depth / 2 + 0.035, {
+  addBox(group, width - 0.1, 0.022, 0.03, glowMat(accent), 0, topY - 0.11, depth / 2 + 0.045, {
     castShadow: false,
     receiveShadow: false
   });
@@ -174,7 +178,7 @@ export function makePickupShelf({
     bag.add(tag.mesh);
 
     const seal = makeSeal();
-    seal.position.set(0, 0.505, 0.3);
+    seal.position.set(0, 0.505, 0.315);
     seal.visible = false;
     slot.add(seal);
 
@@ -184,7 +188,7 @@ export function makePickupShelf({
     slot.add(hit);
 
     const sealHit = new THREE.Mesh(new THREE.SphereGeometry(0.11, 10, 6), hitMaterial);
-    sealHit.position.set(0, 0.505, 0.3);
+    sealHit.position.set(0, 0.505, 0.315);
     sealHit.userData = { bagId: id, part: 'seal' };
     slot.add(sealHit);
 
@@ -206,8 +210,11 @@ export function makePickupShelf({
 
   function setLabels(labels = []) {
     slots.forEach((slot, index) => {
-      const label = labels[index] || { tail: '--', platform: '美团' };
-      drawTag(slot.tag.context, TAG_W, TAG_H, label.tail, label.platform);
+      const bag = labels[index] || {};
+      drawTag(slot.tag.context, TAG_W, TAG_H, {
+        name: bag.kind?.name || '外卖',
+        platform: bag.platform || '美团'
+      });
       slot.tag.texture.needsUpdate = true;
     });
   }

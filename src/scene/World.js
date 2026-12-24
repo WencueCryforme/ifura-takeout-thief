@@ -47,7 +47,7 @@ export class World {
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 
     this.scene = new THREE.Scene();
-    this.camera = new THREE.PerspectiveCamera(60, 1, 0.05, 80);
+    this.camera = new THREE.PerspectiveCamera(60, 1, 0.1, 50);
     this.camera.rotation.order = 'YXZ';
     this.rigs = new Map();
     this.currentId = null;
@@ -244,10 +244,7 @@ export class World {
   showRound(round) {
     const rig = this.currentRig;
     if (!rig || !round) return;
-    this.roundTarget = {
-      targetBagId: round.targetBagId,
-      hasGoldenSeal: Boolean(round.hasGoldenSeal)
-    };
+    this.roundTarget = { active: true };
     if (typeof rig.shelf.setLabels === 'function') {
       rig.shelf.setLabels(round.bags || []);
     }
@@ -255,11 +252,12 @@ export class World {
     this.miss = null;
     this.focus = { hoverBagId: null, heldBagId: null, progress: 0 };
     for (const slot of rig.slots) {
+      const bag = round.bags?.[slot.id - 1];
       slot.bag.visible = true;
       slot.bag.position.set(0, 0, 0);
       slot.bag.rotation.set(0, slot.bagBaseRotY, 0);
       slot.bag.scale.setScalar(slot.bagBaseScale);
-      slot.seal.visible = slot.id === round.targetBagId && Boolean(round.hasGoldenSeal);
+      slot.seal.visible = Boolean(bag?.seal);
       slot.seal.position.x = 0;
       slot.seal.rotation.z = 0;
       slot.seal.userData.glow.material.opacity = 0.42;
@@ -355,16 +353,16 @@ export class World {
     if (!rig || !result) return;
     if (result.type === 'hit' || result.type === 'crit') {
       const isCrit = result.type === 'crit';
-      this.grab = { t: 0, dur: isCrit ? 0.56 : 0.46, bagId: result.targetBagId, type: result.type };
+      this.grab = { t: 0, dur: isCrit ? 0.56 : 0.46, bagId: result.bagId, type: result.type };
       this.miss = null;
-      const position = this.slotWorldPosition(result.targetBagId, 0.42);
+      const position = this.slotWorldPosition(result.bagId, 0.42);
       this.spawnBurst(position, result.type);
     } else {
       this.miss = {
         t: 0,
         dur: result.redHanded ? 0.72 : 0.5,
-        bagId: result.pickedBagId || result.targetBagId,
-        wrong: result.reason === 'wrong',
+        bagId: result.bagId || 1,
+        wrong: false,
         redHanded: Boolean(result.redHanded)
       };
       this.grab = null;
