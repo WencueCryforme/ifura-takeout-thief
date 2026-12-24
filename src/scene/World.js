@@ -70,6 +70,7 @@ export class World {
     this.alertActive = false;
     this.watcherState = 'safe';
     this.watcherVisible = false;
+    this.cue = { bagId: null, state: 'hide' };
     this.reducedMotion = false;
     this.focus = { hoverBagId: null, heldBagId: null, progress: 0 };
 
@@ -177,6 +178,7 @@ export class World {
     }
     this.grab = null;
     this.miss = null;
+    this.cue = { bagId: null, state: 'hide' };
     this.focus = { hoverBagId: null, heldBagId: null, progress: 0 };
   }
 
@@ -250,6 +252,7 @@ export class World {
     }
     this.grab = null;
     this.miss = null;
+    this.cue = { bagId: null, state: 'hide' };
     this.focus = { hoverBagId: null, heldBagId: null, progress: 0 };
     for (const slot of rig.slots) {
       const bag = round.bags?.[slot.id - 1];
@@ -278,8 +281,15 @@ export class World {
       this.watcherVisible = false;
       return;
     }
-    this.watcherState = ['safe', 'warn', 'look'].includes(state) ? state : 'safe';
+    this.watcherState = ['safe', 'warn', 'look', 'hide', 'reach'].includes(state) ? state : 'safe';
     this.watcherVisible = true;
+  }
+
+  setCue(bagId, state = 'hide') {
+    this.cue = {
+      bagId: Number.isInteger(bagId) && bagId > 0 ? bagId : null,
+      state: ['warn', 'reach'].includes(state) ? state : 'hide'
+    };
   }
 
   setDanger(ratio, active) {
@@ -468,11 +478,19 @@ export class World {
     for (const slot of rig.slots) {
       const isHeld = focus.heldBagId === slot.id;
       const isHover = !isHeld && focus.hoverBagId === slot.id;
-      const show = !this.grab && slot.bag.visible && (isHeld || isHover);
+      const isCue = this.cue.bagId === slot.id && this.cue.state !== 'hide';
+      const show = !this.grab && slot.bag.visible && (isHeld || isHover || isCue);
       slot.hoverGlow.visible = show;
       if (show) {
-        slot.hoverGlow.material.color.set(isHeld ? '#fff1c9' : '#cfd8e6');
-        slot.hoverGlow.material.opacity = isHeld ? 0.3 + focus.progress * 0.34 : 0.22;
+        const cueColor = this.cue.state === 'reach' ? '#ffd166' : '#ffb454';
+        slot.hoverGlow.material.color.set(
+          isHeld ? '#fff1c9' : isCue ? cueColor : '#cfd8e6'
+        );
+        slot.hoverGlow.material.opacity = isHeld
+          ? 0.3 + focus.progress * 0.34
+          : isCue
+            ? (this.cue.state === 'reach' ? 0.46 : 0.28)
+            : 0.22;
       }
       if (!this.grab && slot.bag.visible) {
         const lift = isHeld ? focus.progress : 0;
@@ -519,13 +537,30 @@ export class World {
         }
       }
     }
+    for (const slot of rig.slots) {
+      const busy = (this.grab && this.grab.bagId === slot.id)
+        || (this.miss && this.miss.bagId === slot.id);
+      if (busy) continue;
+      if (this.cue.bagId === slot.id && this.cue.state !== 'hide' && slot.bag.visible) {
+        const reaching = this.cue.state === 'reach';
+        const amp = reaching ? 0.036 : 0.016;
+        const speed = reaching ? 25 : 12;
+        slot.bag.position.x = Math.sin(this.time * speed) * amp;
+        slot.bag.rotation.z = Math.sin(this.time * speed * 0.8) * amp * 0.9;
+      } else {
+        slot.bag.position.x = 0;
+        slot.bag.rotation.z = 0;
+        slot.seal.position.x = 0;
+      }
+    }
   }
 
   updateWatcher(delta) {
     const rig = this.currentRig;
     if (!rig || !rig.watcher) return;
     const watcher = rig.watcher;
-    const state = this.watcherVisible ? this.watcherState : 'safe';
+    const rawState = this.watcherVisible ? this.watcherState : 'safe';
+    const state = rawState === 'hide' ? 'safe' : rawState === 'reach' ? 'look' : rawState;
     const lookYaw = watcher.lookYaw ?? 0;
     const safeYaw = watcher.safeYaw ?? 0;
     const targetYaw = state === 'look'
