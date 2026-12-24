@@ -5,6 +5,7 @@ import { GameEngine } from './core/engine.js';
 import { AudioEngine } from './core/audio.js';
 import { World } from './scene/World.js';
 import { AppUI } from './ui/app.js';
+import { installWebGuards } from './ui/webGuard.js';
 
 function canUseWebGL() {
   try {
@@ -29,6 +30,7 @@ function createWorld(canvas, stage) {
 }
 
 function bootstrap() {
+  installWebGuards();
   const app = document.getElementById('app');
   const stage = document.getElementById('stage');
   const canvas = document.getElementById('world');
