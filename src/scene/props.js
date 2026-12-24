@@ -32,15 +32,15 @@ export function makeTakeoutBag(color = '#f4c55d', accent = '#fff2d2') {
   const group = new THREE.Group();
   const bagMat = standard(color, { roughness: 0.9 });
   addBox(group, 0.38, 0.44, 0.3, bagMat, 0, 0.22, 0);
-  addBox(group, 0.405, 0.075, 0.325, standard(shade(color, 0.24), { roughness: 0.88 }), 0, 0.47, 0);
-  addBox(group, 0.385, 0.05, 0.305, standard(accent, { roughness: 0.82 }), 0, 0.36, 0);
-  addBox(group, 0.045, 0.44, 0.305, standard(shade(color, -0.18), { roughness: 0.86 }), -0.165, 0.22, 0, {
+  addBox(group, 0.405, 0.075, 0.33, standard(shade(color, 0.24), { roughness: 0.88 }), 0, 0.47, 0);
+  addBox(group, 0.39, 0.05, 0.32, standard(accent, { roughness: 0.82 }), 0, 0.36, 0);
+  addBox(group, 0.05, 0.44, 0.32, standard(shade(color, -0.18), { roughness: 0.86 }), -0.165, 0.22, 0, {
     castShadow: false
   });
   const handleMat = standard(shade(color, -0.46), { roughness: 0.55 });
   for (const z of [-0.1, 0.1]) {
     const handle = new THREE.Mesh(new THREE.TorusGeometry(0.095, 0.014, 6, 16, Math.PI), handleMat);
-    handle.position.set(0, 0.51, z);
+    handle.position.set(0, 0.525, z);
     handle.castShadow = true;
     group.add(handle);
   }
@@ -439,7 +439,7 @@ export function makeStall({
   addBox(group, width - 0.04, 0.08, 0.72, standard(shade(counter, 0.18), { roughness: 0.7 }), 0, 0.99, 0.2);
   addBox(group, width - 0.16, 2.1, 0.08, standard(shade(frame, -0.16), { roughness: 0.86 }), 0, 1.2, backZ - 0.04);
   addBox(group, width - 0.5, 0.34, 0.03, standard(shade(colorA, -0.25), { roughness: 0.8 }), 0, 0.55, 0.51);
-  addBox(group, width - 0.86, 0.1, 0.04, glowMat(glow), 0, 0.55, 0.54, {
+  addBox(group, width - 0.86, 0.1, 0.04, glowMat(glow), 0, 0.55, 0.555, {
     castShadow: false,
     receiveShadow: false
   });
@@ -522,7 +522,7 @@ export function makeCrate({ size = 0.72, color = '#6b4a32', slat = '#926a44' } =
     addBox(group, size + 0.025, 0.075, size + 0.025, slatMat, 0, y, 0);
   }
   for (const x of [-size * 0.4, size * 0.4]) {
-    addBox(group, 0.07, size * 0.86, size + 0.03, slatMat, x, size * 0.43, 0);
+    addBox(group, 0.07, size * 0.86, size + 0.045, slatMat, x, size * 0.43, 0);
   }
   return group;
 }
@@ -541,7 +541,7 @@ export function makeLantern({ color = '#ff6b57', scale = 1, glow = '#ff8a5b' } =
 }
 
 export function makeAframe({
-  lines = ['取餐请核对尾号', '禁止顺手牵羊'],
+  lines = ['外卖请放指定货架', '请勿顺手牵羊'],
   width = 0.64,
   height = 0.82,
   bg = '#f2e7cd',
@@ -580,7 +580,7 @@ export function makeVendingMachine({
   const group = new THREE.Group();
   const bodyMat = standard(body, { roughness: 0.48, metalness: 0.32 });
   addBox(group, 1.12, 1.95, 0.74, bodyMat, 0, 0.975, 0);
-  addBox(group, 0.98, 1.0, 0.04, standard('#09111f', { roughness: 0.3 }), -0.02, 1.28, 0.376);
+  addBox(group, 0.98, 1.0, 0.04, standard('#09111f', { roughness: 0.3 }), -0.02, 1.28, 0.374);
 
   const frontTexture = createCanvasTexture(384, 384, (ctx, w, h) => {
     const bg = ctx.createLinearGradient(0, 0, 0, h);
@@ -624,7 +624,7 @@ export function makeVendingMachine({
     new THREE.PlaneGeometry(0.94, 0.96),
     new THREE.MeshBasicMaterial({ map: frontTexture, toneMapped: false })
   );
-  front.position.set(-0.02, 1.28, 0.399);
+  front.position.set(-0.02, 1.28, 0.406);
   group.add(front);
 
   addBox(group, 0.34, 0.2, 0.03, standard('#0a0f19', { roughness: 0.4 }), 0.27, 0.56, 0.38);
@@ -632,7 +632,7 @@ export function makeVendingMachine({
     castShadow: false,
     receiveShadow: false
   });
-  addBox(group, 1.12, 0.22, 0.05, glowMat(accent), 0, 2.08, 0.36, {
+  addBox(group, 1.12, 0.22, 0.05, glowMat(accent), 0, 2.08, 0.355, {
     castShadow: false,
     receiveShadow: false
   });
@@ -647,7 +647,7 @@ export function makeVendingMachine({
     radius: 0.2,
     padding: 0.04
   });
-  sign.position.set(0, 1.9, 0.385);
+  sign.position.set(0, 1.9, 0.405);
   group.add(sign);
   addGlow(group, accent, 1.8, 0, 1.25, 0.45, 0.25);
   return group;

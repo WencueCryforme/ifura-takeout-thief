@@ -85,7 +85,7 @@ export function buildUniversity() {
     accent,
     frame: '#2d3549',
     board: '#c2b9a8',
-    signText: '外卖暂存点 · 核对尾号'
+    signText: '外卖暂存点 · 自取'
   });
   group.add(shelf.group);
 

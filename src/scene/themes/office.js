@@ -26,7 +26,7 @@ export function buildOffice() {
   addBox(group, 14, 0.1, 10, standard('#1c2334', { roughness: 0.62, metalness: 0.18 }), 0, -0.05, 2.2, {
     castShadow: false
   });
-  addBox(group, 14, 0.02, 0.34, glowMat('#3d7ea6'), 0, 0.006, 1.45, { castShadow: false, receiveShadow: false });
+  addBox(group, 14, 0.012, 0.34, glowMat('#3d7ea6'), 0, 0.012, 1.45, { castShadow: false, receiveShadow: false });
 
   const glassMat = standard('#22344f', { roughness: 0.22, metalness: 0.5 });
   const frameMat = standard('#3d4a64', { roughness: 0.4, metalness: 0.55 });
@@ -66,7 +66,7 @@ export function buildOffice() {
     accent,
     frame: '#39465e',
     board: '#cfd8e2',
-    signText: '写字楼外卖架 · 核对尾号'
+    signText: '写字楼外卖架 · 自取'
   });
   group.add(shelf.group);
 
@@ -132,7 +132,7 @@ export function buildOffice() {
   group.add(crateB);
 
   const notice = makeAframe({
-    lines: ['外卖请放指定货架', '取餐先核对手机尾号'],
+    lines: ['外卖请放指定货架', '请按需自取'],
     width: 0.6,
     height: 0.8,
     bg: '#e8eef7',

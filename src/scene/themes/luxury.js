@@ -22,8 +22,8 @@ export function buildLuxury() {
   addBox(group, 14, 0.1, 10, standard('#262630', { roughness: 0.42, metalness: 0.22 }), 0, -0.05, 2.2, {
     castShadow: false
   });
-  addBox(group, 12, 0.02, 0.26, glowMat('#d8b25e'), 0, 0.008, 1.5, { castShadow: false, receiveShadow: false });
-  addBox(group, 12, 0.02, 0.12, glowMat('#d8b25e'), 0, 0.008, 2.6, { castShadow: false, receiveShadow: false });
+  addBox(group, 12, 0.012, 0.26, glowMat('#d8b25e'), 0, 0.012, 1.5, { castShadow: false, receiveShadow: false });
+  addBox(group, 12, 0.012, 0.12, glowMat('#d8b25e'), 0, 0.012, 2.6, { castShadow: false, receiveShadow: false });
 
   const marbleMat = standard('#353544', { roughness: 0.3, metalness: 0.24 });
   addBox(group, 12, 5.8, 0.22, marbleMat, 0, 2.9, -2.05);
@@ -62,7 +62,7 @@ export function buildLuxury() {
     accent,
     frame: '#3a3a4a',
     board: '#e6dfd2',
-    signText: '礼宾代收点 · 核对尾号'
+    signText: '礼宾代收点 · 自取'
   });
   group.add(shelf.group);
 

@@ -103,6 +103,7 @@ export function addGroundGlow(parent, color, radius, x = 0, z = 0, opacity = 0.2
   const mesh = new THREE.Mesh(new THREE.PlaneGeometry(radius * 2, radius * 2), material);
   mesh.rotation.x = -Math.PI / 2;
   mesh.position.set(x, 0.014, z);
+  mesh.renderOrder = 0;
   parent.add(mesh);
   return mesh;
 }
@@ -443,9 +444,13 @@ export function makeSign(text, options = {}) {
     transparent: true,
     toneMapped: false,
     side: THREE.DoubleSide,
-    depthWrite: true
+    depthWrite: false,
+    polygonOffset: true,
+    polygonOffsetFactor: -1,
+    polygonOffsetUnits: -1
   });
   const plane = new THREE.Mesh(new THREE.PlaneGeometry(width, height), material);
+  plane.renderOrder = 2;
   group.add(plane);
   if (showGlow && glow) {
     const size = Math.max(width, height) * 1.45;
@@ -533,11 +538,13 @@ export function makeStage({ ground, base, rim, accent = null, innerRing = null }
     const ring = new THREE.Mesh(new THREE.RingGeometry(2.2, 2.245, 96), ringMat);
     ring.rotation.x = -Math.PI / 2;
     ring.position.set(0.35, 0.018, 1.15);
+    ring.renderOrder = 1;
     group.add(ring);
     const ringOuter = new THREE.Mesh(new THREE.RingGeometry(3.05, 3.08, 96), ringMat.clone());
     ringOuter.material.opacity = 0.18;
     ringOuter.rotation.x = -Math.PI / 2;
     ringOuter.position.set(0.35, 0.018, 1.15);
+    ringOuter.renderOrder = 1;
     group.add(ringOuter);
   }
 
@@ -566,8 +573,8 @@ export function addDirectional(parent, color, intensity, position = [6, 11, 8], 
     light.shadow.camera.bottom = -bounds;
     light.shadow.camera.near = 0.5;
     light.shadow.camera.far = 38;
-    light.shadow.bias = -0.0004;
-    light.shadow.normalBias = 0.035;
+    light.shadow.bias = -0.0006;
+    light.shadow.normalBias = 0.05;
   }
   parent.add(light);
   parent.add(light.target);

@@ -65,7 +65,7 @@ export function buildMarket() {
     accent,
     frame: '#4a2c33',
     board: '#e0c9a2',
-    signText: '夜市外卖摊位 · 核对尾号'
+    signText: '夜市外卖摊位 · 自取'
   });
   group.add(shelf.group);
 
