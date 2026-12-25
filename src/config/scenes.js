@@ -13,22 +13,22 @@ const THIEF_SCENES = Object.freeze([
     baseYield: 10,
     critRate: 0.10,
     critMult: 2.0,
-    alertLimit: 3,
+    alertLimit: 8,
     roundTime: 3.2,
     attempts: 8,
-    catchPenalty: 0.20,
+    catchPenalty: 0,
     cleanBonus: 0.10,
     unlockAt: 0,
-    blurb: '宿管阿姨在值班台刷手机,外卖堆在门口暂存架上没人看。先搜再动手,拿完记得撤。',
-    tip: '适合熟悉搜-打-撤与按住取餐,先把节奏摸顺。',
-    metaLine: '8 次机会 · 视线从容 · 失手 3 次才会被逮'
+    blurb: '宿管阿姨在值班台刷手机,外卖堆在门口暂存架上。看人流、值守和每袋的显眼度;点一下袋子顺手拿走,拿完就撤。',
+    tip: '适合熟悉人群掩护与见好就收,不显眼的小件更稳。',
+    metaLine: '人群掩护 · 显眼度 1~3 · 拿满 8 袋自动撤离'
   }),
   Object.freeze({
     id: 'office',
     name: '写字楼外卖架',
     shortName: '写字楼',
     glyph: 'office',
-    tag: '节奏加快',
+    tag: '收益更高',
     difficulty: 2,
     accent: '#6fd6ff',
     accent2: '#6b8cff',
@@ -36,22 +36,22 @@ const THIEF_SCENES = Object.freeze([
     baseYield: 16,
     critRate: 0.14,
     critMult: 2.1,
-    alertLimit: 3,
+    alertLimit: 8,
     roundTime: 2.85,
     attempts: 8,
-    catchPenalty: 0.20,
+    catchPenalty: 0,
     cleanBonus: 0.12,
     unlockAt: 600,
-    blurb: '加班的灯还亮着,前台在工位后忙自己的,外卖摆在一楼暂存架。单价更高,视线更勤。',
-    tip: '打工人主场: 搜清值守节奏再下手。',
-    metaLine: '8 次机会 · 视线偏快 · 封签更常见'
+    blurb: '加班的灯还亮着,前台在忙自己的,外卖摆在一楼暂存架。单份收益更高,大袋、汤水和贵重外卖也更显眼。',
+    tip: '打工人主场: 算好人群和显眼度,给撤离留一手。',
+    metaLine: '动静上限 8 · 收益更高 · 封签更常见'
   }),
   Object.freeze({
     id: 'market',
     name: '夜市后巷',
     shortName: '夜市',
     glyph: 'market',
-    tag: '高收益 · 高警戒',
+    tag: '高收益 · 高动静',
     difficulty: 3,
     accent: '#ff7aa8',
     accent2: '#ffb347',
@@ -59,15 +59,15 @@ const THIEF_SCENES = Object.freeze([
     baseYield: 24,
     critRate: 0.18,
     critMult: 2.25,
-    alertLimit: 2,
+    alertLimit: 7,
     roundTime: 2.55,
     attempts: 8,
-    catchPenalty: 0.22,
+    catchPenalty: 0,
     cleanBonus: 0.15,
     unlockAt: 3200,
-    blurb: '烟火气最浓,摊主在摊位后招呼客人,外卖暂存点人来人往。手要快,两次失手就得撤。',
-    tip: '夜猫子的主场,金色封签更常见。',
-    metaLine: '8 次机会 · 视线紧凑 · 只容 2 次失手'
+    blurb: '烟火气最浓,摊主在摊位后招呼客人,外卖暂存点人来人往。收益高,现场更乱,也更难藏。',
+    tip: '夜市摊主的主场,贵重目标更常见。',
+    metaLine: '人群掩护 · 高收益 · 贵重目标更常见'
   }),
   Object.freeze({
     id: 'luxury',
@@ -82,15 +82,15 @@ const THIEF_SCENES = Object.freeze([
     baseYield: 34,
     critRate: 0.22,
     critMult: 2.6,
-    alertLimit: 2,
+    alertLimit: 6,
     roundTime: 2.35,
     attempts: 8,
-    catchPenalty: 0.25,
+    catchPenalty: 0,
     cleanBonus: 0.18,
     unlockAt: 12800,
-    blurb: '一份和牛外卖抵得上别人半晚的收获。礼宾在台后盯着电梯,外卖暂时放在门厅暂存架。',
-    tip: '退役侦察兵的主场,容错就是收益。',
-    metaLine: '8 次机会 · 视线飞快 · 容错极低'
+    blurb: '一份和牛外卖抵得上别人半晚的收获。礼宾就在台后,门厅安静,一点显眼动作都容易被记住。',
+    tip: '退役侦察兵的主场,被注意快满就得收手。',
+    metaLine: '人群掩护 · 单份价值最高 · 容错极低'
   })
 ]);
 
@@ -111,12 +111,12 @@ const CATCHER_SCENES = Object.freeze([
     alertLimit: 3,
     roundTime: 3.2,
     attempts: 8,
-    catchPenalty: 0.20,
+    catchPenalty: 0,
     cleanBonus: 0.10,
     unlockAt: 0,
-    blurb: '替宿管阿姨守一会儿暂存架,贼影会在货架前探头探脑,看准哪只袋子有动静再出手。',
-    tip: '适合熟悉抓手节奏与抓现行,先看清贼影的三态。',
-    metaLine: '8 次值守 · 贼影从容 · 失职 3 次才会被投诉'
+    blurb: '替宿管阿姨盯一会儿暂存架,看行为线索:看手机订单还是空手、东张西望;等对方拿起外卖再上前核对,误拦或放走都算失职。',
+    tip: '适合熟悉行为观察与核对,拿不准就及时交班。',
+    metaLine: '行为线索 · 失职上限 3 · 连抓越多绩效越高'
   }),
   Object.freeze({
     id: 'office',
@@ -134,12 +134,12 @@ const CATCHER_SCENES = Object.freeze([
     alertLimit: 3,
     roundTime: 2.85,
     attempts: 8,
-    catchPenalty: 0.20,
+    catchPenalty: 0,
     cleanBonus: 0.12,
     unlockAt: 600,
-    blurb: '替前台盯一会儿一楼外卖架,下班的人脚步匆匆,贼影下手更快,出手要更准。',
-    tip: '前台小姐姐的主场: 抓准贼影伸手的时机。',
-    metaLine: '8 次值守 · 贼影偏快 · 贵重外卖更常见'
+    blurb: '替前台盯一会儿一楼外卖架,下班人群混进贼影,看清行为线索再拦,贵重外卖人赃并获更值钱。',
+    tip: '前台小姐姐的主场: 看清行为再拦。',
+    metaLine: '行为线索 · 失职上限 3 · 贵重目标更常见'
   }),
   Object.freeze({
     id: 'market',
@@ -157,12 +157,12 @@ const CATCHER_SCENES = Object.freeze([
     alertLimit: 2,
     roundTime: 2.55,
     attempts: 8,
-    catchPenalty: 0.22,
+    catchPenalty: 0,
     cleanBonus: 0.15,
     unlockAt: 3200,
-    blurb: '烟火气最浓,人多手杂,贼影混在人群里下手又快又隐蔽。只容 2 次失职就得交班。',
-    tip: '夜市摊主的主场,贵重外卖更常见。',
-    metaLine: '8 次值守 · 贼影紧凑 · 只容 2 次失职'
+    blurb: '烟火气最浓,人多手杂,人多手杂,可疑行为混在取餐潮里;只容 2 次失职,见好就收。',
+    tip: '夜市摊主的主场,贵重目标更常见。',
+    metaLine: '行为线索 · 失职上限 2 · 贵重目标更常见'
   }),
   Object.freeze({
     id: 'luxury',
@@ -180,12 +180,12 @@ const CATCHER_SCENES = Object.freeze([
     alertLimit: 2,
     roundTime: 2.35,
     attempts: 8,
-    catchPenalty: 0.25,
+    catchPenalty: 0,
     cleanBonus: 0.18,
     unlockAt: 12800,
-    blurb: '值守云顶豪宅门厅,一份和牛便当抵得上别人半晚的收获,贼影胆大心细,伸手极快。',
+    blurb: '值守云顶豪宅门厅,一份和牛便当抵得上别人半晚的收获,可疑行为更隐蔽,误拦代价更高。',
     tip: '值班礼宾的主场,容错就是绩效。',
-    metaLine: '8 次值守 · 贼影飞快 · 容错极低'
+    metaLine: '行为线索 · 失职上限 2 · 连抓加成更高'
   })
 ]);
 

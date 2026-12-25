@@ -1,4 +1,4 @@
-/* 背包外卖图鉴与食用特殊属性: 售价、饱食度、基础属性与校园生活文案 */
+/* 背包外卖图鉴与食用特殊属性: 售价、饱食度、基础属性、显眼度与校园生活文案 */
 export const PLATFORM_NAMES = Object.freeze(['美团', '饿了么', '校园送']);
 
 export const LOOT_KINDS = Object.freeze([
@@ -9,7 +9,8 @@ export const LOOT_KINDS = Object.freeze([
     nutrition: 18,
     attr: 'agility',
     weight: 1.0,
-    note: '汤还烫手,趁热拎走'
+    conspicuous: 2,
+    note: '汤还烫手,端起来动静不小'
   }),
   Object.freeze({
     id: 'huangmenji',
@@ -18,7 +19,8 @@ export const LOOT_KINDS = Object.freeze([
     nutrition: 22,
     attr: 'stamina',
     weight: 0.9,
-    note: '分量扎实,蹲点扛饿'
+    conspicuous: 2,
+    note: '分量扎实,拎起来沉甸甸'
   }),
   Object.freeze({
     id: 'luosifen',
@@ -27,7 +29,8 @@ export const LOOT_KINDS = Object.freeze([
     nutrition: 16,
     attr: 'nerve',
     weight: 0.9,
-    note: '味道冲,楼道里老远能闻见'
+    conspicuous: 3,
+    note: '味道冲,一开袋半栋楼都能闻见'
   }),
   Object.freeze({
     id: 'milktea',
@@ -36,7 +39,8 @@ export const LOOT_KINDS = Object.freeze([
     nutrition: 10,
     attr: 'luck',
     weight: 1.2,
-    note: '半糖去冰,杯壁还挂着水珠'
+    conspicuous: 1,
+    note: '一杯拎走,轻手轻脚最省心'
   }),
   Object.freeze({
     id: 'zhaji',
@@ -45,6 +49,7 @@ export const LOOT_KINDS = Object.freeze([
     nutrition: 24,
     attr: 'agility',
     weight: 0.8,
+    conspicuous: 2,
     note: '酥皮还脆,油香往外冒'
   }),
   Object.freeze({
@@ -54,6 +59,7 @@ export const LOOT_KINDS = Object.freeze([
     nutrition: 20,
     attr: 'stamina',
     weight: 0.9,
+    conspicuous: 2,
     note: '酱汁足,饭盒压得实沉'
   }),
   Object.freeze({
@@ -63,7 +69,8 @@ export const LOOT_KINDS = Object.freeze([
     nutrition: 12,
     attr: 'nerve',
     weight: 1.1,
-    note: '早餐摊的经典搭配'
+    conspicuous: 1,
+    note: '早餐摊的经典搭配,一袋装走'
   }),
   Object.freeze({
     id: 'heiniu',
@@ -72,6 +79,7 @@ export const LOOT_KINDS = Object.freeze([
     nutrition: 28,
     attr: 'luck',
     weight: 0.35,
+    conspicuous: 3,
     note: '礼宾代收的那份,盒子沉甸甸'
   })
 ]);
@@ -82,8 +90,8 @@ export const LOOT_MAP = Object.freeze(
 
 export const ATTRIBUTE_INFO = Object.freeze({
   stamina: Object.freeze({ name: '胃口', desc: '饱食度上限 +2' }),
-  agility: Object.freeze({ name: '手快', desc: '按取进度 +2%' }),
-  nerve: Object.freeze({ name: '镇定', desc: '每 8 点警戒上限 +1' }),
+  agility: Object.freeze({ name: '手快', desc: '点选容差 +2%' }),
+  nerve: Object.freeze({ name: '镇定', desc: '每 8 点被注意上限 +1' }),
   luck: Object.freeze({ name: '顺手', desc: '售价 +2%、特殊属性概率 +0.5%' })
 });
 
@@ -96,7 +104,7 @@ export const TRAITS = Object.freeze([
   Object.freeze({
     id: 'steady',
     name: '手稳如老狗',
-    desc: '按住取餐进度 +12%'
+    desc: '点选目标更稳,容差略增'
   }),
   Object.freeze({
     id: 'familiar',

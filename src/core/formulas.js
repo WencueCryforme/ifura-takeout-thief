@@ -200,8 +200,8 @@ export function describeUpgrade(upgradeId, level, mods) {
         };
       case 'footwork':
         return {
-          current: `动作容差 +${level * 4}%`,
-          next: `动作容差 +${nextLevel * 4}%`
+          current: `点选容差 +${level * 4}%`,
+          next: `点选容差 +${nextLevel * 4}%`
         };
       case 'combo': {
         const roleMult = mods?.comboBonusMult || 1;
@@ -244,8 +244,8 @@ export function describeUpgrade(upgradeId, level, mods) {
       };
     case 'footwork':
       return {
-        current: `拿取容差 +${level * 4}%`,
-        next: `拿取容差 +${nextLevel * 4}%`
+        current: `点选容差 +${level * 4}%`,
+        next: `点选容差 +${nextLevel * 4}%`
       };
     case 'combo': {
       const roleMult = mods?.comboBonusMult || 1;
@@ -262,8 +262,8 @@ export function describeUpgrade(upgradeId, level, mods) {
       const currentExtra = Math.floor(level / BASE_RULES.SCOUT_ALERT_EVERY_LEVELS);
       const nextExtra = Math.floor(nextLevel / BASE_RULES.SCOUT_ALERT_EVERY_LEVELS);
       return {
-        current: `警戒上限 +${currentExtra}`,
-        next: `警戒上限 +${nextExtra}`
+        current: `动静上限 +${currentExtra}`,
+        next: `动静上限 +${nextExtra}`
       };
     }
     case 'auto':

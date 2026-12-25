@@ -28,7 +28,7 @@ const THIEF_UPGRADES = Object.freeze([
     glyph: 'footwork',
     accent: '#6fd6ff',
     summary: '拿取容差',
-    description: '每级使按中袋子的判定容差与封签判定范围 +4%,取餐更从容。',
+    description: '每级使点中袋子的判定容差与封签判定范围 +4%,顺手拿走更从容。',
     baseCost: 40,
     growth: 1.60,
     maxLevel: 15
@@ -50,7 +50,7 @@ const THIEF_UPGRADES = Object.freeze([
     glyph: 'scoutUp',
     accent: '#8fe3b0',
     summary: '警戒上限',
-    description: '每 3 级使警戒上限 +1,能多扛一次失手。',
+    description: '每 3 级使动静上限 +1,能多扛一次动静。',
     baseCost: 80,
     growth: 1.80,
     maxLevel: 15
@@ -61,7 +61,7 @@ const THIEF_UPGRADES = Object.freeze([
     glyph: 'auto',
     accent: '#b39bff',
     summary: '自动代班',
-    description: '解锁后自动按搜-打-撤节奏取餐带回背包,升级提高代班命中率。',
+    description: '解锁后自动挑动静合适的袋子下手并在拿不动前撤离,升级提高代班命中率。',
     baseCost: 180,
     growth: 1.70,
     maxLevel: 10
@@ -97,7 +97,7 @@ const CATCHER_UPGRADES = Object.freeze([
     glyph: 'footwork',
     accent: '#6fd6ff',
     summary: '动作容差',
-    description: '每级使按中袋子的判定容差与封签判定范围 +4%,抓现行更从容。',
+    description: '每级使点中袋子的判定容差与封签判定范围 +4%,抓现行更从容。',
     baseCost: 40,
     growth: 1.60,
     maxLevel: 15
