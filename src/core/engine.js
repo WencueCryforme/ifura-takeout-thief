@@ -1,28 +1,116 @@
-/* 双阵营状态机: 偷手搜-打-撤取餐与抓手守点抓现行,对手均由算法控制 */
+/* 双阵营状态机: 偷手混入取餐潮顺手牵羊,抓手观察行为线索后上前核对 */
 import { BASE_RULES, DESIGN } from '../config/design.js';
 import { getSceneEvents } from '../config/events.js';
 import { PLATFORM_NAMES, rollLootKind } from '../config/loot.js';
 import { calcGain, clamp, getModifiers, isAutoUnlocked } from './formulas.js';
 
-const SUDDEN_GRACE_MS = 320;
-
-function emptyControl() {
-  return { holding: false, bagId: null, part: 'bag' };
-}
-
-/* 三只袋子各装一份校园常见外卖,平台与是否带金色封签各自独立 */
-function rollBags(rng, scene, mods, combo) {
+/* 三只袋子各装一份校园常见外卖; 显眼度决定下手后的被注意增量 */
+function rollBags(rng, scene, mods) {
   const scale = scene.baseYield / 10;
   return [1, 2, 3].map((id) => {
     const kind = rollLootKind(rng, scene.id);
+    const seal = rng() < mods.critChance;
     return {
       id,
       kind,
       platform: PLATFORM_NAMES[Math.floor(rng() * PLATFORM_NAMES.length)],
-      seal: rng() < mods.critChance,
-      baseValue: calcGain(kind.value * scale, combo, false, mods)
+      seal,
+      conspicuous: clamp((kind.conspicuous || 1) + (seal ? 1 : 0), 1, 3),
+      baseValue: Math.max(
+        1,
+        Math.round(kind.value * scale * mods.baseMult * mods.affinityMult)
+      )
     };
   });
+}
+
+const CROWD_STATES = Object.freeze(['peak', 'normal', 'sparse']);
+const WATCHER_STATES = Object.freeze(['safe', 'look', 'patrol']);
+
+const NORMAL_CUES = Object.freeze([
+  '看手机订单',
+  '按平台找餐',
+  '核对小票',
+  '只拿一份',
+  '走得平缓'
+]);
+const MISTAKE_CUES = Object.freeze([
+  '对着包装打量',
+  '翻找了几秒',
+  '像是核对订单',
+  '拿得犹豫'
+]);
+const THIEF_CUES = Object.freeze([
+  '空手过来',
+  '没看手机',
+  '东张西望',
+  '贴着货架',
+  '专挑大袋',
+  '走得很快',
+  '戴着头盔',
+  '避开人堆'
+]);
+
+function pickCues(pool, count, rng) {
+  const poolCopy = [...pool];
+  const cues = [];
+  for (let i = 0; i < count && poolCopy.length > 0; i += 1) {
+    const index = Math.floor(rng() * poolCopy.length);
+    cues.push(poolCopy.splice(index, 1)[0]);
+  }
+  return cues;
+}
+
+function buildPerson(rng, bags, scene, riskActive) {
+  const thiefChance = clamp(
+    BASE_RULES.CATCHER_THIEF_BASE
+      + (scene.difficulty - 1) * BASE_RULES.CATCHER_THIEF_DIFF_STEP
+      + (riskActive ? BASE_RULES.CATCHER_RISK_THIEF_BONUS : 0),
+    0.12,
+    0.72
+  );
+  const roll = rng();
+  let intent = 'normal';
+  if (roll < thiefChance) intent = 'thief';
+  else if (roll < thiefChance + BASE_RULES.CATCHER_MISTAKE_CHANCE) intent = 'mistake';
+
+  const target = bags[Math.floor(rng() * bags.length)];
+  const bagIds = [target.id];
+  if (intent === 'thief' && rng() < BASE_RULES.CATCHER_DOUBLE_CHANCE) {
+    const others = bags.filter((bag) => bag.id !== target.id);
+    if (others.length > 0) {
+      bagIds.push(others[Math.floor(rng() * others.length)].id);
+    }
+  }
+
+  let cues;
+  if (intent === 'thief') {
+    cues = pickCues(THIEF_CUES, 2 + Math.floor(rng() * 2), rng);
+    if (bagIds.length > 1) cues.push('一次拿两份');
+  } else if (intent === 'mistake') {
+    cues = pickCues(MISTAKE_CUES, 2 + Math.floor(rng() * 2), rng);
+  } else {
+    cues = pickCues(NORMAL_CUES, 2 + Math.floor(rng() * 2), rng);
+  }
+
+  const approachAt = DESIGN.CATCHER_APPROACH_MIN_MS
+    + rng() * DESIGN.CATCHER_APPROACH_VAR_MS;
+  const browseAt = approachAt
+    + DESIGN.CATCHER_BROWSE_MIN_MS
+    + rng() * DESIGN.CATCHER_BROWSE_VAR_MS;
+  const leaveWindow = DESIGN.CATCHER_LEAVE_WINDOW_MIN_MS
+    + rng() * DESIGN.CATCHER_LEAVE_WINDOW_VAR_MS;
+  const leaveAt = browseAt + leaveWindow;
+  return {
+    intent,
+    bagIds,
+    bagId: target.id,
+    cues,
+    approachAt,
+    grabAt: browseAt,
+    leaveAt,
+    pickedUp: false
+  };
 }
 
 export const PHASES = Object.freeze({
@@ -43,7 +131,7 @@ export class GameEngine extends EventTarget {
     this.shift = null;
     this.lastResult = null;
     this.lastSummary = null;
-    this.control = emptyControl();
+    this.control = { holding: false, bagId: null, part: 'bag' };
     this.isAutoShift = false;
     this.autoClickDone = true;
     this.startDelay = 0;
@@ -124,16 +212,6 @@ export class GameEngine extends EventTarget {
     this.autoClickDone = true;
     if (this.round) {
       this.round.auto = null;
-      this.round.holdProgress = 0;
-      if (this.phase === PHASES.READY && this.shift) {
-        this.round.sudden = null;
-        this.round.watcher = this.createWatcher(
-          this.shift.scene,
-          Boolean(this.round.risk),
-          Boolean(this.round.lucky),
-          this.shift.faction
-        );
-      }
     }
     if (hadAuto) {
       this.emit('auto-change', { auto: false, reason });
@@ -157,6 +235,8 @@ export class GameEngine extends EventTarget {
       : Boolean(fromAuto);
     const auto = wantsAuto && Boolean(this.state.data.autoEnabled && mods.autoUnlocked);
     const scene = mods.scene;
+    const crowdIndex = Math.floor(this.rng() * CROWD_STATES.length);
+    const watcherIndex = Math.floor(this.rng() * WATCHER_STATES.length);
     this.shift = {
       faction,
       mods,
@@ -173,11 +253,14 @@ export class GameEngine extends EventTarget {
       alert: 0,
       maxAlert: mods.maxAlert,
       caught: false,
-      early: false,
-      redHanded: 0,
       risk: 0,
       riskOrders: 0,
-      events: 0
+      events: 0,
+      crowdState: CROWD_STATES[crowdIndex],
+      crowdLeft: DESIGN.THIEF_CROWD_CYCLE_MIN_MS + this.rng() * DESIGN.THIEF_CROWD_CYCLE_VAR_MS,
+      watcherState: WATCHER_STATES[watcherIndex],
+      watcherLeft: DESIGN.THIEF_WATCHER_MIN_MS + this.rng() * DESIGN.THIEF_WATCHER_VAR_MS,
+      lingerMs: 0
     };
     this.isAutoShift = auto;
     this.lastSummary = null;
@@ -218,67 +301,6 @@ export class GameEngine extends EventTarget {
     return null;
   }
 
-  rollSafeDuration(watcher) {
-    const factor = BASE_RULES.WATCHER_SAFE_MIN_MULT
-      + this.rng() * BASE_RULES.WATCHER_SAFE_VAR_MULT;
-    let duration = watcher.base * factor;
-    if (watcher.lucky) duration *= BASE_RULES.LUCKY_SAFE_MULT;
-    if (watcher.riskActive) duration *= BASE_RULES.RISK_SAFE_MULT;
-    return Math.max(650, duration);
-  }
-
-  /* 偷手模式生成值守视线三态,抓手模式生成贼影潜伏/靠近/伸手三态 */
-  createWatcher(scene, riskActive, lucky, faction = 'thief') {
-    const base = scene.roundTime * 1000;
-    if (faction === 'catcher') {
-      const hideFactor = BASE_RULES.WATCHER_SAFE_MIN_MULT
-        + this.rng() * BASE_RULES.WATCHER_SAFE_VAR_MULT;
-      const reachFactor = BASE_RULES.CATCHER_REACH_MIN_MULT
-        + this.rng() * BASE_RULES.CATCHER_REACH_VAR_MULT;
-      const watcher = {
-        state: 'hide',
-        elapsed: 0,
-        base,
-        riskActive: Boolean(riskActive),
-        lucky: Boolean(lucky),
-        warn: DESIGN.WATCHER_WARN_MS
-          * (riskActive ? BASE_RULES.RISK_WARN_MULT : 1)
-          * (lucky ? BASE_RULES.CATCHER_LUCKY_WARN_MULT : 1),
-        look: Math.max(
-          520,
-          base
-            * reachFactor
-            * (riskActive ? BASE_RULES.CATCHER_RISK_REACH_MULT : 1)
-            * (lucky ? BASE_RULES.CATCHER_LUCKY_REACH_MULT : 1)
-        ),
-        duration: Math.max(
-          650,
-          base * hideFactor * (riskActive ? BASE_RULES.CATCHER_RISK_HIDE_MULT : 1)
-        ),
-        cycle: 0
-      };
-      return watcher;
-    }
-    const lookFactor = BASE_RULES.WATCHER_LOOK_MIN_MULT
-      + this.rng() * BASE_RULES.WATCHER_LOOK_VAR_MULT;
-    const warnBase = base * lookFactor * (riskActive ? BASE_RULES.RISK_LOOK_MULT : 1);
-    const watcher = {
-      state: 'safe',
-      elapsed: 0,
-      base,
-      riskActive: Boolean(riskActive),
-      lucky: Boolean(lucky),
-      warn: DESIGN.WATCHER_WARN_MS
-        * (riskActive ? BASE_RULES.RISK_WARN_MULT : 1)
-        * (lucky ? BASE_RULES.LUCKY_WARN_MULT : 1),
-      look: Math.max(420, warnBase),
-      duration: 0,
-      cycle: 0
-    };
-    watcher.duration = this.rollSafeDuration(watcher);
-    return watcher;
-  }
-
   beginRound() {
     const shift = this.shift;
     if (!shift) return;
@@ -299,63 +321,35 @@ export class GameEngine extends EventTarget {
     }
     const mods = shift.mods;
     const riskActive = shift.risk > 0;
-    const bags = rollBags(this.rng, shift.scene, mods, shift.combo);
-    const orderIndex = shift.attemptsDone + 1;
-    const timeLimit = Math.round(shift.scene.roundTime * DESIGN.ORDER_TIME_FACTOR);
-    const watcher = this.createWatcher(shift.scene, riskActive, lucky, shift.faction);
-    let targetBagId = null;
-    if (shift.faction === 'catcher') {
-      targetBagId = bags[Math.floor(this.rng() * bags.length)].id;
-    }
+    const bags = rollBags(this.rng, shift.scene, mods);
     const round = {
-      index: orderIndex,
+      index: shift.attemptsDone + 1,
       faction: shift.faction,
       mods,
       bags,
-      targetBagId,
-      holdMs: mods.holdMs,
-      holdProgress: 0,
-      holdBagId: null,
-      exposedMs: 0,
+      targetBagId: null,
       elapsed: 0,
-      timeLimit,
       risk: riskActive,
       riskOrders: shift.riskOrders,
       lucky,
       event,
-      watcher,
-      sudden: null,
       auto: null,
       resolved: false
     };
-    if (this.isAutoControlling()) {
-      const startAt = 420 + Math.round(this.rng() * 220);
-      if (shift.faction === 'catcher') {
-        const chosen = bags[targetBagId - 1];
+    if (shift.faction === 'catcher') {
+      const person = buildPerson(this.rng, bags, shift.scene, riskActive);
+      round.person = person;
+      round.targetBagId = person.bagId;
+      if (this.isAutoControlling()) {
+        const react = DESIGN.CATCHER_AUTO_REACT_MS + this.rng() * 180;
         round.auto = {
-          startAt,
-          resolveAt: startAt + mods.holdMs + 180,
-          bagId: targetBagId,
-          part: chosen.seal ? 'seal' : 'bag'
-        };
-      } else {
-        const chosen = bags[Math.floor(this.rng() * bags.length)];
-        round.auto = {
-          startAt,
-          resolveAt: startAt + mods.holdMs + 180,
-          bagId: chosen.id,
-          part: chosen.seal ? 'seal' : 'bag'
+          at: Math.min(person.leaveAt - 140, person.grabAt + react)
         };
       }
-    } else if (shift.faction === 'thief') {
-      const suddenChance = riskActive
-        ? BASE_RULES.SUDDEN_RISK_CHANCE
-        : BASE_RULES.SUDDEN_BASE_CHANCE;
-      if (!lucky && this.rng() < suddenChance) {
-        const minAt = Math.min(1200, Math.max(700, timeLimit - 2400));
-        const span = Math.max(400, timeLimit - 2600 - minAt);
-        round.sudden = { at: minAt + Math.round(this.rng() * span), triggered: false, active: false };
-      }
+    } else if (this.isAutoControlling()) {
+      round.auto = {
+        at: DESIGN.AUTO_NEXT_DELAY_MIN_MS + this.rng() * DESIGN.AUTO_NEXT_DELAY_VAR_MS
+      };
     }
     this.round = round;
     this.phase = PHASES.READY;
@@ -366,10 +360,8 @@ export class GameEngine extends EventTarget {
         title: event.title,
         summary: event.summary,
         detail: event.text,
-        tone: event.kind === 'luck' && shift.faction === 'thief'
-          ? 'good'
-          : event.kind === 'luck' ? 'good' : 'warn',
-        orderIndex,
+        tone: event.kind === 'luck' ? 'good' : 'warn',
+        orderIndex: round.index,
         risk: shift.risk,
         riskOrders: shift.riskOrders
       });
@@ -377,184 +369,159 @@ export class GameEngine extends EventTarget {
     this.emit('round-start', this.getSnapshot());
   }
 
-  advanceWatcher(round, dt) {
+  /* 偷手点袋子就是顺手拿走; 抓手用 dedicated 核对动作观察行为后处置 */
+  clickBag(bagId, part = 'bag', source = 'manual') {
+    if (this.phase !== PHASES.READY || !this.round || !this.shift) {
+      return { type: 'ignored', reason: 'busy' };
+    }
+    if (source === 'manual' && this.isAutoControlling()) {
+      return { type: 'ignored', reason: 'auto' };
+    }
     const shift = this.shift;
-    const watcher = round.watcher;
-    if (round.faction === 'catcher') {
-      watcher.elapsed += dt;
-      let escaped = false;
-      let guard = 0;
-      while (watcher.elapsed >= watcher.duration && guard < 8) {
-        watcher.elapsed -= watcher.duration;
-        guard += 1;
-        if (watcher.state === 'hide') {
-          watcher.state = 'warn';
-          watcher.duration = watcher.warn;
-        } else if (watcher.state === 'warn') {
-          watcher.state = 'reach';
-          watcher.duration = watcher.look;
-        } else {
-          escaped = true;
-          break;
-        }
-      }
-      return escaped;
+    const bag = this.round.bags[bagId - 1];
+    if (!bag) return { type: 'ignored', reason: 'missing' };
+    if (shift.faction !== 'thief') {
+      return { type: 'ignored', reason: 'watch-mode' };
     }
-    const sudden = round.sudden;
-    if (sudden && !sudden.triggered && watcher.state === 'safe' && round.elapsed >= sudden.at) {
-      sudden.triggered = true;
-      sudden.active = true;
-      watcher.state = 'warn';
-      watcher.elapsed = 0;
-      watcher.duration = DESIGN.SUDDEN_WARN_MS;
-      const spot = getSceneEvents(shift.scene.id, shift.faction).spotcheck;
-      this.emit('shift-event', {
-        kind: 'spotcheck',
-        channel: spot.channel,
-        title: spot.title,
-        summary: spot.summary,
-        detail: spot.text,
-        tone: 'danger',
-        orderIndex: round.index,
-        risk: shift.risk,
-        redHanded: true
-      });
+    const attention = this.thiefAttentionDelta(bag);
+    return this.resolveSuccess(bagId, bag.seal ? 'seal' : 'bag', source, { attention });
+  }
+
+  thiefAttentionDelta(bag) {
+    const shift = this.shift;
+    const round = this.round;
+    let delta = bag.conspicuous;
+    if (shift.loot.length > 0) delta += 1 + shift.loot.length;
+    if (shift.crowdState === 'sparse') delta += 1;
+    if (shift.crowdState === 'peak') delta -= 1;
+    if (shift.watcherState !== 'safe') delta += 1;
+    if (shift.risk > 0) delta += 1;
+    if (round?.lucky) delta -= 1;
+    return Math.max(1, delta);
+  }
+
+  confront(source = 'manual') {
+    if (this.phase !== PHASES.READY || !this.round || !this.shift) {
+      return { type: 'ignored', reason: 'busy' };
     }
-    watcher.elapsed += dt;
-    let guard = 0;
-    while (watcher.elapsed >= watcher.duration && guard < 8) {
-      watcher.elapsed -= watcher.duration;
-      guard += 1;
-      if (watcher.state === 'safe') {
-        watcher.state = 'warn';
-        watcher.duration = sudden?.active ? DESIGN.SUDDEN_WARN_MS : watcher.warn;
-      } else if (watcher.state === 'warn') {
-        watcher.state = 'look';
-        watcher.duration = sudden?.active ? DESIGN.SUDDEN_LOOK_MS : watcher.look;
-      } else {
-        watcher.state = 'safe';
-        watcher.duration = this.rollSafeDuration(watcher);
-        watcher.cycle += 1;
-        if (sudden?.active) sudden.active = false;
-      }
+    if (source === 'manual' && this.isAutoControlling()) {
+      return { type: 'ignored', reason: 'auto' };
     }
-    return false;
+    const shift = this.shift;
+    const round = this.round;
+    const person = round.person;
+    if (!person) return { type: 'ignored', reason: 'missing' };
+    if (!person.pickedUp) {
+      return { type: 'ignored', reason: 'early' };
+    }
+    if (person.intent === 'thief') {
+      const bag = round.bags[person.bagId - 1];
+      return this.resolveSuccess(person.bagId, bag.seal ? 'seal' : 'bag', source);
+    }
+    return this.resolveMiss('wrong_person', source, person.bagId);
   }
 
   updateReady(dt) {
-    if (this.shift?.faction === 'catcher') {
-      this.updateCatcherReady(dt);
-      return;
-    }
     const round = this.round;
     const shift = this.shift;
     if (!round || !shift) return;
-    this.advanceWatcher(round, dt);
     round.elapsed += dt;
-    if (this.isAutoControlling()) {
-      const auto = round.auto;
-      if (auto) {
-        const span = Math.max(1, auto.resolveAt - auto.startAt);
-        round.holdProgress = clamp((round.elapsed - auto.startAt) / span, 0, 1);
-        if (round.elapsed >= auto.resolveAt) {
-          if (this.rng() >= shift.mods.autoHitRate) {
-            this.resolveMiss('slipped', 'auto', auto.bagId);
-            return;
-          }
-          this.resolveSuccess(auto.bagId, auto.part, 'auto');
-        }
-      }
-      return;
-    }
+    this.updateConditions(dt);
 
-    const control = this.control;
-    const watcher = round.watcher;
-    const holding = Boolean(control.holding) && control.bagId !== null;
-    if (holding) {
-      round.holdBagId = control.bagId;
-      if (watcher.state === 'look') {
-        round.exposedMs += dt;
-        const grace = round.sudden?.active ? SUDDEN_GRACE_MS : DESIGN.SEEN_GRACE_MS;
-        if (round.exposedMs >= grace) {
-          this.resolveMiss(round.sudden?.active ? 'spotcheck' : 'seen', 'manual', control.bagId);
+    if (shift.faction === 'thief') {
+      shift.lingerMs += dt;
+      if (shift.lingerMs >= DESIGN.THIEF_LINGER_STEP_MS) {
+        shift.lingerMs = 0;
+        shift.alert = Math.min(shift.maxAlert, shift.alert + 1);
+        this.emit('state-changed', { reason: 'linger' });
+        if (shift.alert >= shift.maxAlert) {
+          this.resolveMiss('lingered', 'manual');
           return;
         }
-      } else {
-        round.exposedMs = 0;
       }
-      round.holdProgress = Math.min(1, round.holdProgress + dt / round.holdMs);
-    } else {
-      round.holdBagId = null;
-      round.exposedMs = 0;
-      round.holdProgress = Math.max(
-        0,
-        round.holdProgress - (dt / 1000) * DESIGN.HOLD_DECAY_PER_SECOND
-      );
-    }
-
-    if (round.elapsed >= round.timeLimit) {
-      this.resolveMiss('timeout', 'manual');
+      if (!this.isAutoControlling() || !round.auto) return;
+      if (round.elapsed < round.auto.at) return;
+      const fitting = round.bags.filter((bag) => {
+        const delta = this.thiefAttentionDelta(bag);
+        return shift.alert + delta < shift.maxAlert;
+      });
+      if (fitting.length === 0) {
+        this.round = null;
+        this.finishShift();
+        return;
+      }
+      const chosen = fitting.reduce((best, bag) => (bag.baseValue > best.baseValue ? bag : best), fitting[0]);
+      if (this.rng() >= shift.mods.autoHitRate) {
+        this.resolveMiss('slipped', 'auto', chosen.id);
+        return;
+      }
+      const attention = this.thiefAttentionDelta(chosen);
+      this.resolveSuccess(chosen.id, chosen.seal ? 'seal' : 'bag', 'auto', { attention });
       return;
     }
-    if (round.holdProgress >= 1) {
-      const crit = control.part === 'seal' && Boolean(round.bags[control.bagId - 1]?.seal);
-      this.resolveSuccess(control.bagId, crit ? 'seal' : 'bag', 'manual');
-    }
-  }
 
-  /* 抓手: 贼影靠近或伸手时按住目标袋推进抓现行进度,松手回落,伸手结束未抓住则放走 */
-  updateCatcherReady(dt) {
-    const round = this.round;
-    const shift = this.shift;
-    if (!round || !shift) return;
-    const escaped = this.advanceWatcher(round, dt);
-    round.elapsed += dt;
-    if (this.isAutoControlling()) {
-      const auto = round.auto;
-      if (auto) {
-        const span = Math.max(1, auto.resolveAt - auto.startAt);
-        round.holdProgress = clamp((round.elapsed - auto.startAt) / span, 0, 1);
-        if (round.elapsed >= auto.resolveAt) {
-          if (this.rng() >= shift.mods.autoHitRate) {
-            this.resolveMiss('slipped', 'auto', round.targetBagId);
-            return;
-          }
-          this.resolveSuccess(round.targetBagId, auto.part, 'auto');
+    const person = round.person;
+    if (!person) return;
+    const state = round.elapsed < person.approachAt
+      ? 'approach'
+      : round.elapsed < person.grabAt
+        ? 'browse'
+        : round.elapsed < person.leaveAt ? 'picked' : 'left';
+    round.state = state;
+    if (state === 'picked' && !person.pickedUp) {
+      person.pickedUp = true;
+    }
+    if (this.isAutoControlling() && round.auto && person.pickedUp && person.intent === 'thief') {
+      if (round.elapsed >= round.auto.at) {
+        if (this.rng() >= shift.mods.autoHitRate) {
+          this.resolveMiss('slipped', 'auto', person.bagId);
+          return;
         }
+        this.confront('auto');
+        return;
       }
-      return;
     }
-
-    const control = this.control;
-    const holding = Boolean(control.holding) && control.bagId !== null;
-    const targetId = round.targetBagId;
-    const activeWindow = round.watcher.state === 'warn' || round.watcher.state === 'reach';
-    const onTarget = holding && control.bagId === targetId && activeWindow;
-    if (onTarget) {
-      round.holdBagId = targetId;
-      round.holdProgress = Math.min(1, round.holdProgress + dt / round.holdMs);
-    } else {
-      round.holdBagId = null;
-      round.holdProgress = Math.max(
-        0,
-        round.holdProgress - (dt / 1000) * DESIGN.HOLD_DECAY_PER_SECOND
-      );
-    }
-    if (round.holdProgress >= 1) {
-      const crit = control.part === 'seal' && Boolean(round.bags[targetId - 1]?.seal);
-      this.resolveSuccess(targetId, crit ? 'seal' : 'bag', 'manual');
-      return;
-    }
-    if (escaped) {
-      this.resolveMiss('escaped', 'manual', targetId);
-      return;
-    }
-    if (round.elapsed >= round.timeLimit) {
-      this.resolveMiss('timeout', 'manual', targetId);
+    if (state === 'left') {
+      if (person.intent === 'thief') {
+        this.resolveMiss('escaped', 'manual', person.bagId);
+        return;
+      }
+      this.advanceQuietPerson();
     }
   }
 
-  resolveSuccess(bagId, part, source) {
+  updateConditions(dt) {
+    const shift = this.shift;
+    if (!shift) return;
+    shift.crowdLeft -= dt;
+    if (shift.crowdLeft <= 0) {
+      const nextIndex = Math.floor(this.rng() * CROWD_STATES.length);
+      shift.crowdState = CROWD_STATES[nextIndex];
+      shift.crowdLeft = DESIGN.THIEF_CROWD_CYCLE_MIN_MS
+        + this.rng() * DESIGN.THIEF_CROWD_CYCLE_VAR_MS;
+    }
+    shift.watcherLeft -= dt;
+    if (shift.watcherLeft <= 0) {
+      const nextIndex = Math.floor(this.rng() * WATCHER_STATES.length);
+      shift.watcherState = WATCHER_STATES[nextIndex];
+      shift.watcherLeft = DESIGN.THIEF_WATCHER_MIN_MS
+        + this.rng() * DESIGN.THIEF_WATCHER_VAR_MS;
+    }
+  }
+
+  advanceQuietPerson() {
+    const shift = this.shift;
+    if (!shift) return;
+    shift.attemptsDone += 1;
+    if (shift.attemptsDone >= shift.attempts) {
+      this.round = null;
+      this.finishShift();
+      return;
+    }
+    this.beginRound();
+  }
+
+  resolveSuccess(bagId, part, source, options = {}) {
     const round = this.round;
     const shift = this.shift;
     if (!round || !shift) return null;
@@ -571,9 +538,12 @@ export class GameEngine extends EventTarget {
         nutrition: bag.kind.nutrition,
         attr: bag.kind.attr,
         freshness: 1,
-        seal: crit
+        seal: bag.seal
       }
       : null;
+    const attention = shift.faction === 'thief'
+      ? Math.max(0, Math.floor(Number(options.attention) || 0))
+      : 0;
     shift.attemptsDone += 1;
     shift.hits += 1;
     if (crit) shift.crits += 1;
@@ -581,7 +551,9 @@ export class GameEngine extends EventTarget {
     shift.bestCombo = Math.max(shift.bestCombo, comboAfter);
     shift.earned += gain;
     if (loot) shift.loot.push(loot);
+    if (attention > 0) shift.alert = Math.min(shift.maxAlert, shift.alert + attention);
     const satiationCost = this.state.applySatiationCost(DESIGN.ACTION_SATIATION_COST, shift.mods);
+    const alertFull = shift.alert >= shift.maxAlert;
     const result = {
       type: crit ? 'crit' : 'hit',
       reason: null,
@@ -594,25 +566,27 @@ export class GameEngine extends EventTarget {
       comboCap: shift.mods.comboCap,
       bagId,
       loot,
-      targetBagId: round.targetBagId,
+      targetBagId: round.person?.bagId ?? null,
+      attention,
       satiation: this.state.data.satiation,
       satiationCost,
       alert: shift.alert,
       alertMax: shift.maxAlert,
-      alertDelta: 0,
+      alertDelta: attention,
+      alertFull,
       redHanded: false,
       attemptsDone: shift.attemptsDone,
       attemptsTotal: shift.attempts,
       earned: shift.earned,
       lootCount: shift.loot.length,
-      roundIndex: round.index,
-      timeLimit: round.timeLimit
+      roundIndex: round.index
     };
     this.lastResult = result;
-    round.holdProgress = 1;
     round.resolved = true;
     this.phase = PHASES.RESOLUTION;
-    this.resolveDelay = crit ? DESIGN.CRIT_RESOLVE_MS : DESIGN.ROUND_RESOLVE_MS;
+    this.resolveDelay = shift.faction === 'thief' && alertFull
+      ? DESIGN.CLICK_CAUGHT_RESOLVE_MS
+      : crit ? DESIGN.CLICK_RESOLVE_MS + 80 : DESIGN.CLICK_RESOLVE_MS;
     this.emit('attempt', result);
     this.emit('state-changed', { reason: 'attempt' });
     return result;
@@ -626,10 +600,8 @@ export class GameEngine extends EventTarget {
     shift.combo = 0;
     shift.attemptsDone += 1;
     shift.misses += 1;
-    const redHanded = reason === 'spotcheck';
-    const alertDelta = redHanded ? BASE_RULES.SPOTCHECK_ALERT_DELTA : BASE_RULES.SEEN_ALERT_DELTA;
+    const alertDelta = 1;
     shift.alert = Math.min(shift.maxAlert, shift.alert + alertDelta);
-    if (redHanded) shift.redHanded += 1;
     const satiationCost = this.state.applySatiationCost(DESIGN.ACTION_SATIATION_COST, shift.mods);
     const result = {
       type: 'miss',
@@ -643,29 +615,25 @@ export class GameEngine extends EventTarget {
       comboCap: shift.mods.comboCap,
       bagId,
       loot: null,
-      targetBagId: round.targetBagId,
+      targetBagId: round.person?.bagId ?? bagId,
+      attention: 0,
       satiation: this.state.data.satiation,
       satiationCost,
       alert: shift.alert,
       alertMax: shift.maxAlert,
       alertDelta,
-      redHanded,
+      redHanded: false,
       alertFull: shift.alert >= shift.maxAlert,
       attemptsDone: shift.attemptsDone,
       attemptsTotal: shift.attempts,
       earned: shift.earned,
       lootCount: shift.loot.length,
-      roundIndex: round.index,
-      timeLimit: round.timeLimit
+      roundIndex: round.index
     };
     this.lastResult = result;
-    round.holdProgress = 0;
-    round.holdBagId = null;
     round.resolved = true;
     this.phase = PHASES.RESOLUTION;
-    this.resolveDelay = redHanded
-      ? Math.max(DESIGN.MISS_RESOLVE_MS, 780)
-      : DESIGN.MISS_RESOLVE_MS;
+    this.resolveDelay = DESIGN.CLICK_RESOLVE_MS;
     this.emit('attempt', result);
     this.emit('state-changed', { reason: 'attempt' });
     return result;
@@ -683,69 +651,62 @@ export class GameEngine extends EventTarget {
       return;
     }
     if (shift.attemptsDone >= shift.attempts) {
+      this.round = null;
+      this.finishShift();
+      return;
+    }
+    if (
+      this.isAutoControlling()
+      && shift.faction === 'catcher'
+      && shift.alert >= shift.maxAlert - 1
+    ) {
+      this.round = null;
       this.finishShift();
       return;
     }
     this.beginRound();
   }
 
-  finishEarly() {
-    if (!this.isShiftActive() || !this.shift) return false;
-    if (this.shift.alert >= this.shift.maxAlert) {
-      this.shift.caught = true;
-    } else {
-      this.shift.early = true;
-    }
+  /* 撤离 / 交班: 安全收手把未入账战利品带回; 被逮或失职拉满则未入账收益清空 */
+  extract() {
+    if (!this.shift) return false;
+    if (this.phase !== PHASES.READY && this.phase !== PHASES.STARTING) return false;
     this.round = null;
     this.autoClickDone = true;
     this.finishShift();
     return true;
   }
 
-  /* 交班结算: 偷手把带出的外卖存入背包;抓手结算抓获绩效并发放收班奖励 */
+  finishEarly() {
+    return this.extract();
+  }
+
   finishShift() {
     const shift = this.shift;
     if (!shift) return null;
     const { scene, faction } = shift;
-    const completed = !shift.caught
-      && !shift.early
-      && shift.attemptsDone >= shift.attempts
-      && shift.alert < shift.maxAlert;
     const gross = shift.earned;
     let cleanBonus = 0;
-    let penalty = 0;
     let credited = 0;
-    let keptLoot = [];
     let stored = 0;
-    let confiscated = 0;
-    if (faction === 'thief') {
-      if (completed) {
+    let keptLoot = [];
+    if (!shift.caught) {
+      if (faction === 'thief') {
+        this.state.decayBackpack();
+        keptLoot = shift.loot;
+        stored = this.state.addLoot(keptLoot);
+        cleanBonus = Math.round(gross * scene.cleanBonus);
+        if (cleanBonus > 0) this.state.creditCoins(cleanBonus);
+      } else {
+        credited = this.state.creditCoins(gross);
         cleanBonus = Math.round(gross * scene.cleanBonus);
         if (cleanBonus > 0) this.state.creditCoins(cleanBonus);
       }
-      if (shift.caught) {
-        penalty = Math.round(gross * scene.catchPenalty);
-        penalty = this.state.debitCoins(penalty);
-      }
-      this.state.decayBackpack();
-      keptLoot = shift.caught ? [] : shift.loot;
-      stored = this.state.addLoot(keptLoot);
-      confiscated = shift.caught ? shift.loot.length : 0;
-    } else {
-      if (shift.caught) {
-        penalty = this.state.debitCoins(Math.round(gross * scene.catchPenalty));
-      } else {
-        credited = this.state.creditCoins(gross);
-        if (completed) {
-          cleanBonus = Math.round(gross * scene.cleanBonus);
-          if (cleanBonus > 0) this.state.creditCoins(cleanBonus);
-        }
-      }
     }
-    const outcome = shift.caught ? 'caught' : completed ? 'clean' : 'early';
+    const outcome = shift.caught ? 'caught' : 'clean';
     const stamp = faction === 'catcher'
-      ? outcome === 'clean' ? '圆满收班' : outcome === 'early' ? '提前交班' : '失职被投诉'
-      : outcome === 'clean' ? '美美撤离' : outcome === 'early' ? '提前撤离' : '被逮个正着';
+      ? outcome === 'clean' ? '圆满收班' : '失职被投诉'
+      : outcome === 'clean' ? '美美撤离' : '被逮个正着';
     const wasAuto = Boolean(this.isAutoShift);
     this.state.recordShift({
       caught: shift.caught,
@@ -759,20 +720,20 @@ export class GameEngine extends EventTarget {
       faction,
       outcome,
       stamp,
-      net: faction === 'catcher' ? credited + cleanBonus - penalty : cleanBonus - penalty,
+      net: faction === 'catcher' ? credited + cleanBonus : cleanBonus,
       credited,
       gross,
       cleanBonus,
-      penalty,
+      penalty: 0,
       caught: shift.caught,
-      early: shift.early,
+      early: false,
       isAuto: wasAuto,
       hits: shift.hits,
       crits: shift.crits,
       misses: shift.misses,
       lootCount: faction === 'thief' ? keptLoot.length : 0,
       stored,
-      confiscated,
+      confiscated: faction === 'thief' && shift.caught ? shift.loot.length : 0,
       escaped: faction === 'catcher' ? shift.misses : 0,
       attemptsDone: shift.attemptsDone,
       attemptsTotal: shift.attempts,
@@ -781,7 +742,7 @@ export class GameEngine extends EventTarget {
       alertMax: shift.maxAlert,
       satiation: this.state.data.satiation,
       maxSatiation: shift.mods.maxSatiation,
-      redHanded: shift.redHanded,
+      redHanded: 0,
       events: shift.events,
       wallet: this.state.data.wallet,
       totalEarned: this.state.data.totalEarned,
@@ -800,6 +761,7 @@ export class GameEngine extends EventTarget {
     this.startDelay = 0;
     this.phase = PHASES.SUMMARY;
     const willAutoRestart = wasAuto
+      && !shift.caught
       && this.state.data.autoEnabled
       && isAutoUnlocked(this.state.data)
       && this.state.canStartAction();
