@@ -53,14 +53,15 @@ const LOOK_KEY_CODES = new Set([
 
 const WATCHER_TEXT = Object.freeze({
   thief: Object.freeze({
-    safe: '没往这边看',
-    warn: '要回头了',
-    look: '正盯着这边'
+    safe: '值守在忙别的',
+    warn: '值守在看这边',
+    look: '值守盯着货架'
   }),
   catcher: Object.freeze({
-    hide: '贼影没露头',
-    warn: '贼影在靠近',
-    reach: '正在伸手!'
+    hide: '有人往货架来了',
+    warn: '正在看外卖',
+    reach: '已经拿起外卖',
+    look: '要离开了!'
   })
 });
 
@@ -75,14 +76,13 @@ const FACTION_LABELS = Object.freeze({
     cashOut: '撤离',
     propLabel: '本轮估值',
     comboLabel: '连击',
-    progressLabel: '进度',
+    progressLabel: '到手',
     resourceLabel: '饱食度',
-    alertLabel: '警戒',
-    lootLabel: '本轮战利品',
-    watcherLabel: '视线',
+    alertLabel: '被注意',
+    lootLabel: '未撤战利品',
+    watcherLabel: '值守',
     blocked: '饱食度太低,先撤离吃份外卖再出发',
-    takeoverToast: '已接管,按住袋子直接拿',
-    cashOutToast: '已接管,按住袋子直接拿'
+    takeoverToast: '已接管,点一下袋子就顺手拿走'
   }),
   catcher: Object.freeze({
     start: '开始值守',
@@ -94,13 +94,13 @@ const FACTION_LABELS = Object.freeze({
     cashOut: '交班',
     propLabel: '本轮绩效',
     comboLabel: '连抓',
-    progressLabel: '值守',
+    progressLabel: '处置',
     resourceLabel: '精力',
     alertLabel: '失职',
-    lootLabel: '已抓获',
-    watcherLabel: '贼影',
+    lootLabel: '未交班绩效',
+    watcherLabel: '现场',
     blocked: '精力见底,先吃份盒饭再值守',
-    takeoverToast: '已亲自盯梢,按住有动静的袋子抓现行'
+    takeoverToast: '已亲自盯梢,看清行为线索再上前核对'
   })
 });
 
@@ -110,15 +110,13 @@ function factionLabels(faction) {
 
 function missLabel(result) {
   if (result.faction === 'catcher') {
-    if (result.reason === 'escaped') return '没抓住,被溜走';
+    if (result.reason === 'wrong_person') return '误拦正常取餐';
+    if (result.reason === 'escaped') return '让他拿着外卖走了';
     if (result.reason === 'slipped') return '搭档走神';
-    if (result.reason === 'timeout') return '超时放走';
     return '失手';
   }
-  if (result.reason === 'timeout') return '超时空手';
-  if (result.reason === 'spotcheck') return '被折返的人撞见';
-  if (result.reason === 'seen') return '被盯着时还动手';
-  if (result.reason === 'slipped') return '代班手滑';
+  if (result.reason === 'lingered') return '在货架前站太久';
+  if (result.reason === 'slipped') return '手滑了';
   return '失手';
 }
 
@@ -210,6 +208,11 @@ export class AppUI {
     this.noticeStack = $('noticeStack');
     this.toastLayer = $('toastLayer');
     this.modalRoot = $('modalRoot');
+    this.watchCard = $('watchCard');
+    this.watchState = $('watchState');
+    this.watchCues = $('watchCues');
+    this.confrontBtn = $('confrontBtn');
+    this.lastWatchKey = '';
 
     this.activeTab = 'scenes';
     this.mode = 'idle';
@@ -404,6 +407,12 @@ export class AppUI {
 
     this.helpBtn.addEventListener('click', () => this.openHelp());
     this.helpBtn.addEventListener('pointerdown', (event) => event.stopPropagation());
+    if (this.confrontBtn) {
+      this.confrontBtn.addEventListener('click', () => {
+        this.confrontBtn.blur();
+        this.tryConfront();
+      });
+    }
     if (this.factionBar) {
       this.factionBar.addEventListener('click', (event) => {
         const button = event.target.closest('[data-faction]');
@@ -541,7 +550,7 @@ export class AppUI {
     }
   }
 
-  /* 指针交互: 按住袋子直接拿,拖空白处转头; 悬停或数字键看外卖贴纸 */
+  /* 指针交互: 点袋子立即下手,拖空白处转头; 悬停或数字键看外卖贴纸 */
   bindPointerControl() {
     const canvas = this.canvas;
     if (!canvas) return;
@@ -553,9 +562,14 @@ export class AppUI {
       event.preventDefault();
       this.ensureAudio();
       const point = this.localPoint(event);
-      const ready = this.engine.phase === PHASES.READY && !this.engine.isAutoControlling();
-      let pick = null;
-      if (ready && this.world && this.engine.round) pick = this.world.pickAt(point.x, point.y);
+      const pick = this.world ? this.world.pickAt(point.x, point.y) : null;
+      if (pick && pick.bagId && this.state.data.faction === 'thief') {
+        this.keyBag = null;
+        this.hoverBag = pick;
+        this.syncFocus();
+        this.tryGrab(pick.bagId, pick.part);
+        return;
+      }
       try {
         canvas.setPointerCapture(event.pointerId);
       } catch {
@@ -563,21 +577,15 @@ export class AppUI {
       }
       this.pointer = {
         id: event.pointerId,
-        mode: pick && pick.bagId ? 'hold' : 'drag',
+        mode: 'drag',
         startX: event.clientX,
         startY: event.clientY,
         lastX: event.clientX,
         lastY: event.clientY
       };
-      if (this.pointer.mode === 'hold') {
-        this.keyBag = null;
-        this.startHold(pick.bagId, pick.part);
-      } else {
-        this.hoverBag = null;
-        this.keyBag = null;
-        this.releaseHold();
-        this.syncFocus();
-      }
+      this.hoverBag = null;
+      this.keyBag = null;
+      this.syncFocus();
       this.updateCursor();
     });
 
@@ -588,21 +596,7 @@ export class AppUI {
         const dy = event.clientY - pointer.lastY;
         pointer.lastX = event.clientX;
         pointer.lastY = event.clientY;
-        if (pointer.mode === 'hold' && this.holdBag) {
-          const moved = Math.hypot(event.clientX - pointer.startX, event.clientY - pointer.startY);
-          if (moved > DRAG_CANCEL_PX) {
-            this.releaseHold();
-            pointer.mode = 'drag';
-          } else if (this.world && this.engine.phase === PHASES.READY) {
-            const point = this.localPoint(event);
-            const pick = this.world.pickAt(point.x, point.y);
-            if (pick && pick.bagId === this.holdBag.bagId && pick.part !== this.holdBag.part) {
-              this.holdBag.part = pick.part;
-            }
-          }
-        } else if (pointer.mode === 'drag') {
-          this.nudgeLook(dx * -DRAG_LOOK_X, dy * -DRAG_LOOK_Y);
-        }
+        this.nudgeLook(dx * -DRAG_LOOK_X, dy * -DRAG_LOOK_Y);
         return;
       }
       if (event.pointerType === 'mouse') this.updateHover(event);
@@ -611,7 +605,6 @@ export class AppUI {
     const endPointer = (event) => {
       if (!this.pointer || this.pointer.id !== event.pointerId) return;
       this.pointer = null;
-      this.releaseHold();
       if (event.pointerType === 'mouse' && event.type !== 'pointercancel') this.updateHover(event);
       this.updateCursor();
     };
@@ -625,6 +618,29 @@ export class AppUI {
       this.updateCursor();
     });
     canvas.addEventListener('contextmenu', (event) => event.preventDefault());
+  }
+
+  /* 偷手: 点袋子立即顺手拿走; 抓手: 看行为线索,等对方拿起外卖后上前核对 */
+  tryGrab(bagId, part = 'bag') {
+    if (this.mode !== 'shifting' || this.modalOpen || this.pauseGameplay || this.panelOpen) return;
+    if (this.engine.phase !== PHASES.READY || this.engine.isAutoControlling()) return;
+    if (this.state.data.faction !== 'thief') return;
+    const result = this.engine.clickBag(bagId, part, 'manual');
+    if (result && result.type === 'ignored' && result.reason === 'early') {
+      this.showToast('贼影还没伸手,等袋子晃起来再点', 'info');
+    }
+    this.syncFocus();
+  }
+
+  tryConfront() {
+    if (this.mode !== 'shifting' || this.modalOpen || this.pauseGameplay || this.panelOpen) return;
+    if (this.engine.phase !== PHASES.READY || this.engine.isAutoControlling()) return;
+    if (this.state.data.faction !== 'catcher') return;
+    const result = this.engine.confront('manual');
+    if (result && result.type === 'ignored' && result.reason === 'early') {
+      this.showToast('人家还没拿外卖,先别打草惊蛇', 'info');
+    }
+    this.syncFocus();
   }
 
   localPoint(event) {
@@ -659,28 +675,11 @@ export class AppUI {
     if (!this.canvas) return;
     let cursor = 'default';
     if (this.mode === 'shifting') {
-      if ((this.pointer && this.pointer.mode === 'drag') || this.holdBag) cursor = 'grabbing';
+      if (this.pointer && this.pointer.mode === 'drag') cursor = 'grabbing';
       else if (this.hoverBag && this.hoverBag.bagId) cursor = 'pointer';
       else cursor = 'grab';
     }
     this.canvas.style.cursor = cursor;
-  }
-
-  startHold(bagId, part = 'bag') {
-    if (this.engine.isAutoControlling() || this.engine.phase !== PHASES.READY) return;
-    this.holdBag = { bagId, part: part === 'seal' ? 'seal' : 'bag' };
-    this.hoverBag = { bagId, part: this.holdBag.part };
-    this.syncControl();
-    this.syncFocus();
-    this.updateCursor();
-  }
-
-  releaseHold() {
-    if (!this.holdBag) return;
-    this.holdBag = null;
-    this.engine.setControl({ holding: false, bagId: null, part: 'bag' });
-    this.syncFocus();
-    this.updateCursor();
   }
 
   resetPointerState() {
@@ -689,21 +688,17 @@ export class AppUI {
     this.hoverBag = null;
     this.keyBag = null;
     this.lookKeys.clear();
-    this.engine.setControl({ holding: false, bagId: null, part: 'bag' });
     this.syncFocus();
     this.updateCursor();
   }
 
   syncFocus() {
     if (!this.world) return;
-    const round = this.engine.round;
-    const progress = round && this.engine.phase === PHASES.READY ? round.holdProgress : 0;
-    const held = this.holdBag;
-    const inspect = held || this.hoverBag || this.keyBag;
+    const inspect = this.hoverBag || this.keyBag;
     this.world.setFocus({
       hoverBagId: inspect ? inspect.bagId : null,
-      heldBagId: held ? held.bagId : null,
-      progress
+      heldBagId: null,
+      progress: 0
     });
   }
 
@@ -755,15 +750,16 @@ export class AppUI {
           this.takeOverFromAuto();
           return;
         }
-        if (this.holdBag) return;
         const focus = this.hoverBag || this.keyBag;
+        if (this.state.data.faction === 'catcher') {
+          this.tryConfront();
+          return;
+        }
         if (focus && focus.bagId) {
           this.ensureAudio();
-          this.startHold(focus.bagId, focus.part || 'bag');
+          this.tryGrab(focus.bagId, focus.part || 'bag');
         } else {
-          const hint = this.state.data.faction === 'catcher'
-            ? '先看准哪只袋子在晃,或按 1 / 2 / 3 选中袋子'
-            : '先把鼠标移到袋子上,或按 1 / 2 / 3 选中袋子';
+          const hint = '把鼠标移到袋子上,或按 1 / 2 / 3 选中袋子再按空格';
           this.showToast(hint, 'info');
         }
       } else if (this.engine.isShiftActive()) {
@@ -794,11 +790,6 @@ export class AppUI {
   }
 
   onKeyUp(event) {
-    if (event.code === 'Space') {
-      if (this.pointer && this.pointer.mode === 'hold') return;
-      this.releaseHold();
-      return;
-    }
     if (LOOK_KEY_CODES.has(event.code)) {
       this.lookKeys.delete(event.code);
     }
@@ -888,14 +879,14 @@ export class AppUI {
       this.flashStage('crit');
       const text = result.faction === 'catcher'
         ? `人赃并获 +${formatExact(result.gain)} 绩效`
-        : `封签暴击 +${formatExact(result.gain)}`;
+        : `贵重目标 +${formatExact(result.gain)} · 被注意 +${result.attention}`;
       this.spawnFloat(text, 'crit', anchor);
     } else if (result.type === 'hit') {
       this.audio.play('hit');
       this.flashStage('hit');
       const text = result.faction === 'catcher'
-        ? `抓获 +${formatExact(result.gain)} 绩效`
-        : `+${formatExact(result.gain)} 估值`;
+        ? `人赃并获 +${formatExact(result.gain)} 绩效`
+        : `拿走${result.loot ? result.loot.name : '外卖'} · 被注意 +${result.attention}`;
       this.spawnFloat(text, 'hit', anchor);
     } else {
       const label = missLabel(result);
@@ -1014,19 +1005,7 @@ export class AppUI {
   }
 
   syncControl() {
-    const ready = this.engine.phase === PHASES.READY;
-    const auto = this.engine.isAutoControlling();
-    const held = this.holdBag;
-    const holding = Boolean(ready && !auto && held && held.bagId);
-    this.lastAim = {
-      bagId: holding ? held.bagId : null,
-      part: holding ? held.part : 'bag'
-    };
-    this.engine.setControl({
-      holding,
-      bagId: holding ? held.bagId : null,
-      part: holding ? held.part : 'bag'
-    });
+    this.lastAim = { bagId: null, part: 'bag' };
   }
 
   syncLive() {
@@ -1037,9 +1016,15 @@ export class AppUI {
     const round = snapshot.round;
     const shift = snapshot.shift;
     const auto = snapshot.autoControlling;
-    const watcherState = ready && round
-      ? round.watcher.state
-      : (faction === 'catcher' ? 'hide' : 'safe');
+    let watcherState = faction === 'catcher' ? 'hide' : 'safe';
+    if (ready && round) {
+      if (faction === 'catcher') {
+        const state = round.state || 'approach';
+        watcherState = state === 'picked' ? 'reach' : state === 'browse' ? 'warn' : state === 'left' ? 'look' : 'hide';
+      } else if (shift) {
+        watcherState = shift.watcherState === 'patrol' ? 'look' : shift.watcherState === 'look' ? 'warn' : 'safe';
+      }
+    }
 
     if (shift) {
       const lootText = faction === 'catcher'
@@ -1055,7 +1040,7 @@ export class AppUI {
         this.riskChip.hidden = !riskOn;
       }
       if (riskOn) {
-        const riskText = `严查中 · 剩 ${shift.riskOrders} 轮`;
+        const riskText = `风声紧 · 剩 ${shift.riskOrders} 次`;
         if (this.riskText.textContent !== riskText) this.riskText.textContent = riskText;
       }
     }
@@ -1063,24 +1048,23 @@ export class AppUI {
     if (watcherState !== this.lastChipWatcher) {
       this.lastChipWatcher = watcherState;
       const chipState = faction === 'catcher'
-        ? watcherState === 'hide' ? 'safe' : watcherState === 'reach' ? 'look' : watcherState
+        ? watcherState === 'reach' ? 'look' : watcherState === 'warn' ? 'warn' : 'safe'
         : watcherState;
       this.watcherChip.className = `status-chip watcher-chip is-${chipState}`;
       this.watcherText.textContent = WATCHER_TEXT[faction][watcherState]
         || WATCHER_TEXT[faction][faction === 'catcher' ? 'hide' : 'safe'];
     }
 
-    const nextWatcher = ready && round ? watcherState : null;
+    const nextWatcher = ready && round && faction === 'thief' ? watcherState : null;
     if (nextWatcher !== this.lastWatcherState) {
       this.lastWatcherState = nextWatcher;
       if (this.world) this.world.setWatcher(nextWatcher);
     }
     if (this.world) {
       if (faction === 'catcher') {
-        this.world.setCue(
-          ready && round ? round.targetBagId : null,
-          ready && round ? round.watcher.state : 'hide'
-        );
+        const person = ready && round ? round.person : null;
+        const showCue = Boolean(person && person.pickedUp);
+        this.world.setCue(showCue ? person.bagId : null, showCue ? 'reach' : 'hide');
       } else {
         this.world.setCue(null, 'hide');
       }
@@ -1097,74 +1081,80 @@ export class AppUI {
       this.dangerOverlay.style.opacity = String(rounded);
     }
 
-    this.updatePickGuide({ ready, round, auto, watcherState, faction, labels });
+    this.updateWatchCard({ ready, round, auto, faction });
+    this.updatePickGuide({ ready, round, auto, watcherState, faction, labels, shift });
     this.updateActionButtons();
   }
 
-  updatePickGuide({ ready, round, auto, watcherState, faction = 'thief' }) {
+  updateWatchCard({ ready, round, auto, faction }) {
+    if (!this.watchCard) return;
+    if (faction !== 'catcher' || !ready || !round?.person || auto) {
+      this.watchCard.hidden = true;
+      this.confrontBtn.hidden = true;
+      this.lastWatchKey = '';
+      return;
+    }
+    const person = round.person;
+    const state = round.state || 'approach';
+    const title = state === 'picked' ? '已经拿起外卖' : state === 'browse' ? '正在货架前翻找' : '正走向货架';
+    const key = `${person.bagId}|${state}|${person.cues.join('|')}`;
+    if (key !== this.lastWatchKey) {
+      this.lastWatchKey = key;
+      this.watchState.textContent = title;
+      this.watchCues.textContent = person.cues.join(' · ');
+    }
+    this.watchCard.hidden = false;
+    this.confrontBtn.hidden = false;
+    this.confrontBtn.classList.toggle('is-ready', state === 'picked');
+  }
+
+  updatePickGuide({ ready, round, auto, watcherState, faction = 'thief', shift = null }) {
     this.updateLoupe({ ready, round, auto });
-    this.updateHoldRing({ ready, round, auto });
+    if (this.holdRing && !this.holdRing.hidden) this.holdRing.hidden = true;
 
     if (!ready || !round || auto) {
       this.setHint('', '');
       return;
     }
-    const held = this.holdBag;
     if (faction === 'catcher') {
-      const target = round.bags[round.targetBagId - 1];
-      const holdingTarget = Boolean(held && held.bagId === round.targetBagId);
-      let hint = '';
-      let tone = '';
-      if (watcherState === 'reach') {
-        hint = holdingTarget
-          ? '按住别松手,抓现行进度走满就拿下'
-          : `贼影正在伸手!按住 ${target.kind.name} 这一只`;
-        tone = 'danger';
-      } else if (watcherState === 'warn') {
-        hint = holdingTarget
-          ? '按住别松手,贼影正在靠近'
-          : `贼影盯上了 ${target.kind.name},准备按住它`;
-        tone = 'good';
-      } else if (held) {
-        hint = holdingTarget ? '等贼影靠近或伸手时再按住,现在太早' : '先松手,按错袋子了';
-        tone = '';
+      const state = round.state || 'approach';
+      if (state === 'picked') {
+        this.setHint('他已拿起外卖,点「上前核对」', 'danger');
+      } else if (state === 'browse') {
+        this.setHint('看清行为线索,等他真拿起外卖再核对', 'good');
       } else {
-        hint = '盯紧货架,等哪只袋子晃起来就按住哪只';
-        tone = '';
+        this.setHint('观察取餐人的行为线索,先别急着拦', '');
       }
-      this.setHint(hint, tone);
       return;
     }
-    const inspect = held || this.hoverBag || this.keyBag;
+    const inspect = this.hoverBag || this.keyBag;
     const bag = inspect?.bagId ? round.bags[inspect.bagId - 1] : null;
+    if (!bag) {
+      const crowdText = shift?.crowdState === 'peak' ? '取餐高峰,人群是最好的掩护'
+        : shift?.crowdState === 'sparse' ? '现场偏空,太显眼' : '人流一般,还能混一混';
+      const watcherText = shift?.watcherState === 'safe' ? '值守在忙别的' : '值守盯着这边';
+      this.setHint(`${crowdText},${watcherText};看准袋子,点一下就拿,拿完可以再贪或撤离`, '');
+      return;
+    }
+    const attention = this.engine.thiefAttentionDelta(bag);
+    const wouldCatch = Boolean(shift && shift.alert + attention >= shift.maxAlert);
     let hint = '';
     let tone = '';
-    if (watcherState === 'look') {
-      hint = '正被盯着,先停手等他转回去';
+    if (wouldCatch) {
+      hint = `拿${bag.kind.name}太显眼(被注意 +${attention}),先撤离或换轻的`;
       tone = 'danger';
-    } else if (held) {
-      if (held.part === 'seal' && bag?.seal) {
-        hint = '金色封签,按住别松手拿暴击';
-        tone = 'good';
-      } else {
-        hint = '按住别松手,进度走满就装进背包';
-        tone = '';
-      }
-    } else if (!bag) {
-      hint = '搜看货架与值守的人,按住任意外卖袋直接拿';
-      tone = '';
     } else if (bag.seal) {
-      hint = `${bag.kind.name}带金色封签,按住封签位置可拿暴击`;
+      hint = `点一下拿走${bag.kind.name}:贵重目标,被注意 +${attention}`;
       tone = 'good';
     } else {
-      hint = `按住 ${bag.id} 号袋拿走${bag.kind.name}`;
+      hint = `点一下拿走${bag.kind.name}:被注意 +${attention},当前 ${shift?.alert ?? 0}/${shift?.maxAlert ?? 0}`;
       tone = '';
     }
     this.setHint(hint, tone);
   }
 
   updateLoupe({ ready, round, auto }) {
-    const inspect = ready && round && !auto ? (this.holdBag || this.hoverBag || this.keyBag) : null;
+    const inspect = ready && round && !auto ? (this.hoverBag || this.keyBag) : null;
     const bag = inspect && inspect.bagId && round.bags ? round.bags[inspect.bagId - 1] : null;
     if (!bag) {
       if (this.lastLoupeKey !== '') {
@@ -1173,47 +1163,23 @@ export class AppUI {
       }
       return;
     }
-    const key = `${bag.id}|${bag.platform}|${bag.kind.name}|${bag.seal ? 's' : 'b'}`;
+    const key = `${bag.id}|${bag.platform}|${bag.kind.name}|${bag.seal ? 's' : 'b'}|${bag.conspicuous}`;
     if (key === this.lastLoupeKey) return;
     this.lastLoupeKey = key;
     this.tagLoupe.hidden = false;
     this.tagLoupe.className = `tag-loupe${bag.seal ? ' is-seal' : ''}`;
     this.tagLoupe.dataset.platform = bag.platform;
     this.loupeBag.textContent = `${bag.id} 号袋`;
-    this.loupePlatform.textContent = bag.platform;
-    this.loupeName.textContent = bag.seal ? `${bag.kind.name} · 金色封签` : bag.kind.name;
+    const conspicuousText = bag.conspicuous >= 3 ? '很显眼' : bag.conspicuous === 2 ? '较显眼' : '不显眼';
+    this.loupePlatform.textContent = `${bag.platform} · ${conspicuousText}`;
+    this.loupeName.textContent = bag.seal ? `${bag.kind.name} · 贵重目标` : bag.kind.name;
   }
 
-  updateHoldRing({ ready, round, auto }) {
-    const held = this.holdBag;
-    const show = Boolean(ready && round && !auto && held && held.bagId);
-    if (!show) {
-      if (this.lastRingBag !== null) {
-        this.lastRingBag = null;
-        this.holdRing.hidden = true;
-        this.updateHoldRingProgress(0);
-      }
-      return;
-    }
-    this.lastRingBag = held.bagId;
-    this.holdRing.hidden = false;
-    if (this.world) {
-      const anchor = this.world.projectBag(held.bagId, 0.1);
-      if (anchor) {
-        this.holdRing.style.left = `${anchor.x.toFixed(1)}px`;
-        this.holdRing.style.top = `${anchor.y.toFixed(1)}px`;
-      }
-    }
-    this.updateHoldRingProgress(round.holdProgress || 0);
+  updateHoldRing() {
+    if (this.holdRing && !this.holdRing.hidden) this.holdRing.hidden = true;
   }
 
-  updateHoldRingProgress(progress) {
-    const pct = Math.round(clamp(progress, 0, 1) * 200);
-    if (pct === this.lastHoldPct) return;
-    this.lastHoldPct = pct;
-    const offset = HOLD_RING_CIRCUMFERENCE * (1 - pct / 200);
-    this.holdRingProgress.style.strokeDashoffset = offset.toFixed(2);
-  }
+  updateHoldRingProgress() {}
 
   setHint(text, tone) {
     if (text === this.hintText && tone === this.hintTone) return;
@@ -1251,7 +1217,7 @@ export class AppUI {
       this.lastCashLabel = cashLabel;
       this.cashOutBtn.textContent = cashLabel;
     }
-    const cashDisabled = !snapshot.active;
+    const cashDisabled = auto ? snapshot.phase === PHASES.RESOLUTION : snapshot.phase !== PHASES.READY;
     if (cashDisabled !== this.lastCashDisabled) {
       this.lastCashDisabled = cashDisabled;
       this.cashOutBtn.disabled = cashDisabled;
@@ -1472,7 +1438,7 @@ export class AppUI {
     this.hudEarned.textContent = formatExact(shift.earned);
     this.hudCombo.textContent = `×${shift.combo}`;
     this.hudComboBonus.textContent = `+${(shift.combo * mods.comboStep * 100).toFixed(1)}%`;
-    this.hudProgress.textContent = `${shift.attemptsDone} / ${shift.attempts}`;
+    this.hudProgress.textContent = shift.faction === 'catcher' ? `${shift.hits} 次` : `${shift.hits} 份`;
     this.hudSatiation.textContent = `${Math.round(this.state.data.satiation)} / ${mods.maxSatiation}`;
     this.panelSatiation.textContent = this.hudSatiation.textContent;
     this.alertPips.innerHTML = this.buildPips(shift.alert, shift.maxAlert);
@@ -1517,7 +1483,7 @@ export class AppUI {
     const data = this.state.data;
     const catcher = data.faction === 'catcher';
     const sealLabel = catcher ? '贵重外卖率' : '金色封签率';
-    const cycleLabel = catcher ? '贼影周期' : '视线周期';
+    const cycleLabel = catcher ? '伸手节奏' : '顺手节奏';
     const cards = getScenes(data.faction).map((scene) => {
       const unlocked = isSceneUnlocked(scene, data);
       const selected = data.sceneId === scene.id;
@@ -1939,18 +1905,20 @@ export class AppUI {
       ? summary.caught
         ? `<div class="summary-line is-penalty"><span>失职未结算绩效</span><span>-${formatExact(summary.gross)}</span></div>`
         : `<div class="summary-line"><span>本轮抓获绩效</span><span>+${formatExact(summary.credited)}</span></div>`
-      : `<div class="summary-line"><span>本轮外卖估值</span><span>+${formatExact(summary.gross)}</span></div>`;
+      : summary.caught
+        ? `<div class="summary-line is-penalty"><span>未撤估值(被逮清空)</span><span>-${formatExact(summary.gross)}</span></div>`
+        : `<div class="summary-line"><span>本轮估值</span><span>+${formatExact(summary.gross)}</span></div>`;
     const lootLine = catcher
-      ? `<div class="summary-line"><span>放走次数</span><span>${summary.misses} 次</span></div>`
+      ? `<div class="summary-line"><span>放走与点错</span><span>${summary.misses} 次</span></div>`
       : summary.confiscated > 0
         ? `<div class="summary-line is-penalty"><span>被没收外卖</span><span>${summary.confiscated} 份</span></div>`
         : `<div class="summary-line is-bonus"><span>存入背包</span><span>${summary.stored} 份</span></div>`;
     const stats = catcher
-      ? `<div><small>抓获</small><strong>${summary.hits} / ${summary.attemptsDone}</strong></div>
+      ? `<div><small>抓获</small><strong>${summary.hits} 次</strong></div>
           <div><small>人赃并获</small><strong>${summary.crits} 次</strong></div>
           <div><small>最高连抓</small><strong>×${summary.bestCombo}</strong></div>
           <div><small>${labels.resourceLabel}</small><strong>${Math.round(summary.satiation)} / ${summary.maxSatiation}</strong></div>`
-      : `<div><small>到手</small><strong>${summary.hits} / ${summary.attemptsDone}</strong></div>
+      : `<div><small>到手</small><strong>${summary.hits} 份</strong></div>
           <div><small>封签暴击</small><strong>${summary.crits} 次</strong></div>
           <div><small>最高连击</small><strong>×${summary.bestCombo}</strong></div>
           <div><small>饱食度</small><strong>${Math.round(summary.satiation)} / ${summary.maxSatiation}</strong></div>`;
@@ -2073,80 +2041,80 @@ export class AppUI {
     if (faction === 'catcher') {
       return `<div class="help-grid">
           <section class="help-section">
-            <h3>${icon('target')} 守点抓现行</h3>
+            <h3>${icon('target')} 值守观察与核对</h3>
             <ul class="help-list">
-              <li><strong>守</strong><span>站在值守点位货架前,拖空白处或按方向键、WASD 转头观察货架与贼影;左下角群聊消息与现场动静默认折叠,点击可展开详情。</span></li>
-              <li><strong>盯</strong><span>每轮算法偷手会在三只袋子里盯上其中一只;贼影没露头时先别按住,等目标袋晃起来再动手。</span></li>
-              <li><strong>抓</strong><span>贼影靠近或伸手时,按住正在晃动的那只袋子推进抓现行进度;松手或拖开会回落;按住带金色封签的贵重外卖封签位置可人赃并获。</span></li>
-              <li><strong>交班</strong><span>守满次数或被投诉前随时点「交班」;安全守满即为「圆满收班」,抓获绩效当场结算并获额外奖励。</span></li>
+              <li><strong>看人</strong><span>你是值守点上的志愿者或保安。每个取餐人都有行为线索:看手机订单、按平台找餐、只拿一份,通常没问题;空手过来、不看手机、东张西望、贴着货架、专挑大袋,就要多留心。</span></li>
+              <li><strong>等拿</strong><span>先别急着拦。等对方真的把外卖拿起准备离开,再点「上前核对」;人家还没拿就拦,只会打草惊蛇,也不会记失职。</span></li>
+              <li><strong>核对</strong><span>偷手被拦下就是人赃并获;正常取餐的人被误拦会投诉,失职 +1;让他拿着外卖走掉也会失职 +1。失职拉满就会被换下。</span></li>
+              <li><strong>收班</strong><span>随时可以点「交班」落袋绩效,抓满 8 人次自动收班;高峰人群、群聊通报与巡查会影响现场节奏。</span></li>
             </ul>
           </section>
           <section class="help-section">
-            <h3>${icon('alert')} 贼影三态与突发</h3>
+            <h3>${icon('alert')} 行为线索与风险</h3>
             <ul class="help-list">
-              <li><strong>贼影三态</strong><span>贼影没露头、在靠近、正在伸手;潜伏时按住无效,靠近和伸手时按住目标袋才会推进。</span></li>
-              <li><strong>风声与打岔</strong><span>群聊消息与巡查会让贼影更谨慎,伸手时间更短;夜猫打岔、隔壁吆喝等动静会让贼影犹豫,伸手时间更长。</span></li>
-              <li><strong>放走</strong><span>贼影伸手结束仍未抓住,它会带着那份外卖溜走,失职 +1。</span></li>
-              <li><strong>失职被投诉</strong><span>失职拉满即被投诉交班,本轮抓获绩效不结算,还要按比例扣失职款。</span></li>
+              <li><strong>可疑线索</strong><span>空手过来、不看手机、东张西望、贴着货架、专挑大袋、走得太快、戴头盔,都可能指向偷手。</span></li>
+              <li><strong>正常线索</strong><span>看手机订单、按平台找餐、核对小票、只拿一份、走得平缓,多半是正常同学。</span></li>
+              <li><strong>误拿</strong><span>包装相似也会有人拿错;这类人往往边看边犹豫,拦下核对通常能化解误会,但也要看清再动。</span></li>
+              <li><strong>连抓</strong><span>连续抓到偷手会叠加连抓倍率;误拦或放走都会断连抓并记失职。</span></li>
             </ul>
           </section>
           <section class="help-section">
-            <h3>${icon('coin')} 精力、绩效与双阵营</h3>
+            <h3>${icon('coin')} 绩效、精力与双阵营</h3>
             <ul class="help-list">
-              <li><strong>精力</strong><span>每次出手都会扣精力;行动中不能加餐,必须先交班;精力太低时无法值守。</span></li>
-              <li><strong>盒饭补给</strong><span>在大厅侧栏花 ${DESIGN.CATCHER_MEAL_COST} 金币吃份盒饭恢复 ${DESIGN.CATCHER_MEAL_RESTORE} 点精力,不消耗背包外卖。</span></li>
-              <li><strong>绩效</strong><span>每次抓获按目标外卖价值结算金币,人赃并获收益更高;隔轮抓获有连抓加成,圆满收班另有奖励。</span></li>
+              <li><strong>绩效</strong><span>抓到偷手按目标外卖价值结算绩效,贵重目标更高;交班时绩效一并入账并加收班奖励。</span></li>
+              <li><strong>精力</strong><span>每次处置都会消耗精力;行动中不能加餐,必须先交班;精力太低无法值守。</span></li>
+              <li><strong>盒饭补给</strong><span>在大厅侧栏花 ${DESIGN.CATCHER_MEAL_COST} 金币吃份盒饭恢复 ${DESIGN.CATCHER_MEAL_RESTORE} 点精力。</span></li>
               <li><strong>双阵营</strong><span>侧栏顶部可在抓手与偷手之间切换;两阵营金币、强化、点位与统计各自独立储存,切换后对手由本游戏算法接管。</span></li>
             </ul>
           </section>
           <section class="help-section">
             <h3>${icon('spark')} 成长、搭档与存档</h3>
             <ul class="help-list">
-              <li><strong>金币成长</strong><span>在「强化」里提升基础绩效、贵重外卖率、动作容差、连抓、失职上限与搭档。</span></li>
-              <li><strong>身份与点位</strong><span>四种值守身份各有加成与主场点位;点位逐级提高绩效与节奏。</span></li>
-              <li><strong>自动搭档</strong><span>搭档 Lv.1 解锁,自动按节奏抓现行;按空格或点「亲自盯梢」切回手动。</span></li>
+              <li><strong>金币成长</strong><span>在「强化」里提升基础绩效、贵重目标率、观察容差、连抓、失职上限与搭档。</span></li>
+              <li><strong>身份与点位</strong><span>四种值守身份各有加成与主场点位;点位逐级提高绩效与现场复杂度。</span></li>
+              <li><strong>自动搭档</strong><span>搭档 Lv.1 解锁,自动核对偷手,失职接近上限时会自动交班;按空格或点「亲自盯梢」切回手动。</span></li>
               <li><strong>离线搭档</strong><span>${offlineLine}</span></li>
-              <li><strong>本地存档</strong><span>两阵营存档分别存在当前浏览器本地存储;存档只在交班与配置变更等节点写入,可在开发者工具中直接修改后继续调试。</span></li>
+              <li><strong>本地存档</strong><span>两阵营存档分别存在当前浏览器本地存储;存档只在交班与配置变更等节点写入。</span></li>
             </ul>
           </section>
         </div>`;
     }
     return `<div class="help-grid">
           <section class="help-section">
-            <h3>${icon('target')} 搜-打-撤</h3>
+            <h3>${icon('target')} 混进取餐潮与顺手牵羊</h3>
             <ul class="help-list">
-              <li><strong>搜</strong><span>站在暂存架前,拖空白处或按方向键、WASD 转头,看清值守的人与货架;左下角群聊消息与现场动静默认折叠,点击可展开详情。</span></li>
-              <li><strong>打</strong><span>趁着值守背身或分心,直接按住任意外卖袋,进度环走满就装进本轮战利品;松手或拖开会回落。</span></li>
-              <li><strong>金色封签</strong><span>有些外卖带金色封签,按住封签位置取餐可让那份外卖估值暴击。</span></li>
-              <li><strong>撤</strong><span>打满次数或被逮前随时点「撤离」;安全打满即为「美美撤离」,本轮外卖存入背包,旧外卖新鲜度下降。</span></li>
+              <li><strong>看现场</strong><span>外卖架不是只属于你;看人流、值守和每袋外卖的显眼度。取餐高峰人群能掩护你,现场偏空就更容易被注意。</span></li>
+              <li><strong>下手</strong><span>点一下袋子就顺手拿走。袋子越显眼、你手里已拿的越多、值守越盯着货架,被注意涨得越快。</span></li>
+              <li><strong>别站太久</strong><span>站在货架前翻找会被记住;每隔几秒被注意还会自然上涨。拿了就走,或者确认掩护够再贪一袋。</span></li>
+              <li><strong>撤</strong><span>随时点「撤离」把外卖存进背包并拿撤离奖励;拿满 8 袋自动安全撤离。被注意满额立刻被逮,未撤外卖没收。</span></li>
             </ul>
           </section>
           <section class="help-section">
-            <h3>${icon('alert')} 视线与突发</h3>
+            <h3>${icon('alert')} 显眼度、风声与人群</h3>
             <ul class="help-list">
-              <li><strong>视线三态</strong><span>值守的人没往这边看、要回头了、正盯着这边;盯着时先停手等他转回去。</span></li>
-              <li><strong>风声与巡查</strong><span>宿舍群、物业群等消息会让巡检更紧,夜猫分神等动静会拉长安全时间。</span></li>
-              <li><strong>折返</strong><span>值守的人突然回头,或有人折返回来,反应不及会被撞见,警戒 +2。</span></li>
-              <li><strong>被逮</strong><span>警戒拉满即被逮,本轮外卖被没收并扣封口费。</span></li>
+              <li><strong>显眼度</strong><span>大袋、汤水、品牌袋和贵重外卖更容易被人记住;奶茶、包子这类小件更稳。</span></li>
+              <li><strong>人群掩护</strong><span>取餐高峰能压低被注意;人少、值守抬头、校园墙刚发寻物帖时,下手风险更高。</span></li>
+              <li><strong>风声</strong><span>群里有人找外卖、保安巡查、外卖柜爆满都会让现场更敏感;夜猫打岔、同学扎堆等会让掩护变好。</span></li>
+              <li><strong>被逮</strong><span>被注意满额就是当场被拦;未撤离外卖没收,已入背包不受影响。</span></li>
             </ul>
           </section>
           <section class="help-section">
             <h3>${icon('coin')} 背包与新鲜度</h3>
             <ul class="help-list">
-              <li><strong>卖出</strong><span>在「背包」里卖出换金币;累计转售次数越多,被发现是偷盗的概率越高,被发现时有概率触发「彻查」,没收外卖并扣金币。</span></li>
-              <li><strong>食用</strong><span>食用增加饱食度并获得基础属性,有概率悟出特殊属性;饱食度满了就不能再吃,放坏的外卖也不能吃。</span></li>
-              <li><strong>新鲜度</strong><span>每轮撤离后,背包里旧的外卖新鲜度下降,卖出价和食用增益同步降低。</span></li>
-              <li><strong>饱食度</strong><span>行动中每次出手都会扣饱食度;行动期间不能吃外卖,必须先撤离。饱食度太低时无法出发。</span></li>
+              <li><strong>卖出</strong><span>在「背包」里转手换金币;累计转售次数越多,被发现是偷盗的概率越高,被发现时有概率触发「彻查」。</span></li>
+              <li><strong>食用</strong><span>食用增加饱食度并获得基础属性,有概率悟出特殊属性;饱食度满不能吃,放坏的外卖不能吃。</span></li>
+              <li><strong>新鲜度</strong><span>每轮撤离后,背包里旧外卖新鲜度下降,卖出价和食用增益同步降低。</span></li>
+              <li><strong>饱食度</strong><span>每次下手都会扣饱食度;行动中不能吃外卖,必须先撤离。饱食度太低无法出发。</span></li>
             </ul>
           </section>
           <section class="help-section">
             <h3>${icon('spark')} 成长、代班与双阵营存档</h3>
             <ul class="help-list">
-              <li><strong>金币成长</strong><span>在「强化」里提升收益、金色封签率、拿取容差、连击、警戒上限与代班搭子;累计收益达标解锁新点位。</span></li>
-              <li><strong>身份与点位</strong><span>四种身份各有加成与主场点位;点位逐级提高外卖价值与节奏。</span></li>
-              <li><strong>自动代班</strong><span>代班搭子 Lv.1 解锁,自动按节奏搜打撤;按空格或点「接管代班」切回手动。</span></li>
+              <li><strong>金币成长</strong><span>在「强化」里提升基础收益、贵重目标率、观察容差、连击、被注意上限与代班搭子。</span></li>
+              <li><strong>身份与点位</strong><span>四种身份各有加成与主场点位;点位逐级提高外卖价值与现场复杂度。</span></li>
+              <li><strong>自动代班</strong><span>代班搭子 Lv.1 解锁,自动挑不显眼的目标下手,拿不动前自动撤离;按空格或点「接管代班」切回手动。</span></li>
               <li><strong>离线代班</strong><span>${offlineLine}</span></li>
-              <li><strong>双阵营与本地存档</strong><span>侧栏顶部可在偷手与抓手之间切换;两阵营存档各自独立储存互不继承;存档只在撤离与配置变更等节点写入,可在开发者工具中直接修改后继续调试。</span></li>
+              <li><strong>双阵营与本地存档</strong><span>侧栏顶部可在偷手与抓手之间切换;两阵营存档各自独立储存互不继承;存档只在撤离与配置变更等节点写入。</span></li>
             </ul>
           </section>
         </div>`;

@@ -1004,6 +1004,67 @@ svg.icon {
   color: var(--text);
 }
 
+.watch-card {
+  width: min(100%, 420px);
+  margin-top: 12px;
+  padding: 12px 14px;
+  border-radius: 16px;
+  border: 1px solid var(--line);
+  background: rgba(var(--glass), 0.78);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+  box-shadow: 0 18px 40px -26px rgba(var(--shadow-rgb), 0.7);
+}
+
+.watch-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.watch-head strong {
+  color: var(--text);
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.watch-cues {
+  margin-top: 7px;
+  color: var(--text-soft);
+  font-size: 12.5px;
+  line-height: 1.5;
+}
+
+.confront-btn {
+  width: 100%;
+  margin-top: 10px;
+  min-height: 42px;
+  border-radius: 13px;
+  border: 0;
+  background: linear-gradient(135deg, var(--blue), #2f9bd8);
+  color: #f6fbff;
+  font-size: 13px;
+  font-weight: 800;
+  cursor: pointer;
+  transition: filter 0.18s, transform 0.12s;
+}
+
+.confront-btn.is-ready {
+  background: linear-gradient(135deg, var(--red), #ff808c);
+  animation: confirmPulse 1s ease-in-out infinite;
+}
+
+.confront-btn:hover {
+  filter: brightness(1.07);
+}
+
+.confront-btn:active {
+  transform: scale(0.98);
+}
+
 /* 设置抽屉: 手机端为底部面板 */
 .sheet-backdrop {
   position: fixed;
