@@ -1,4 +1,4 @@
-/* 核心逻辑冒烟测试: 用内存存档直接驱动状态、公式与搜-打-撤引擎,不依赖浏览器 */
+/* 核心逻辑冒烟测试: 用内存存档驱动状态、公式、双阵营点按玩法与存档逻辑 */
 import assert from 'node:assert/strict';
 import { DESIGN } from '../src/config/design.js';
 import { DEFAULT_FACTION } from '../src/config/factions.js';
@@ -87,6 +87,16 @@ function startAndBegin(engine, fromAuto = false) {
   assert.ok(engine.round);
 }
 
+function settle(engine, maxMs = 3000, step = 20) {
+  let elapsed = 0;
+  while (engine.phase === PHASES.RESOLUTION && elapsed < maxMs) {
+    engine.update(step);
+    elapsed += step;
+  }
+  assert.notEqual(engine.phase, PHASES.RESOLUTION, '结算未在限定时间内完成');
+  return engine.phase;
+}
+
 function advance(engine, ms, step = 40) {
   let left = ms;
   while (left > 0) {
@@ -97,36 +107,30 @@ function advance(engine, ms, step = 40) {
   }
 }
 
-function stepUntilNotReady(engine, maxMs = 20000, step = 30) {
+function advanceToCue(engine, maxMs = 4000, step = 20) {
+  let elapsed = 0;
+  while (
+    engine.phase === PHASES.READY
+    && engine.round
+    && engine.round.state === 'hide'
+    && elapsed < maxMs
+  ) {
+    engine.update(step);
+    elapsed += step;
+  }
+  assert.equal(engine.phase, PHASES.READY);
+  assert.notEqual(engine.round.state, 'hide', '未等到目标袋出现动静');
+  return elapsed;
+}
+
+function advanceRoundEnd(engine, maxMs = 12000, step = 20) {
   let elapsed = 0;
   while (engine.phase === PHASES.READY && elapsed < maxMs) {
     engine.update(step);
     elapsed += step;
   }
-  assert.notEqual(engine.phase, PHASES.READY, '单次操作未在限定时间内得出结论');
+  assert.equal(engine.phase, PHASES.RESOLUTION);
   return elapsed;
-}
-
-function grab(engine, { part = 'bag', bagId = 2 } = {}) {
-  assert.ok(engine.round);
-  engine.setControl({ holding: true, bagId, part });
-  stepUntilNotReady(engine);
-  engine.setControl({ holding: false, bagId: null, part: 'bag' });
-  return engine.lastResult;
-}
-
-function waitForLook(engine, maxMs = 8000, step = 20) {
-  let waited = 0;
-  while (engine.round && engine.round.watcher.state !== 'look' && waited < maxMs) {
-    engine.update(step);
-    waited += step;
-  }
-  assert.equal(engine.round.watcher.state, 'look', '未等到值守的人看过来');
-  return waited;
-}
-
-function finishRound(engine, delay = DESIGN.ROUND_RESOLVE_MS) {
-  advance(engine, delay + 120, 20);
 }
 
 function rawSave(overrides = {}, faction = 'thief') {
@@ -196,7 +200,7 @@ test('身份加成: 四种身份的主加成与主场加成分别生效', () => 
   state.selectRole('nightcat');
   assert.ok(Math.abs(getModifiers(state.data).critChance - 0.20) < 1e-9);
   state.selectRole('scout');
-  assert.equal(getModifiers(state.data).maxAlert, 4);
+  assert.equal(getModifiers(state.data).maxAlert, 9);
   assert.ok(Math.abs(getModifiers(state.data).windowMult - 1.18) < 1e-9);
   assert.equal(ROLE_MAP.student.affinityScene, 'university');
 });
@@ -224,244 +228,172 @@ test('强化购买: 余额不足被拒,费用递增,满级与自动代班解锁�
   assert.equal(getAutoHitRateForLevel(10), 0.98);
 });
 
-test('搜-打-撤: 三份外卖随机生成且任选其一带走,打满安全撤离存入背包', () => {
-  const storage = new MemoryStorage();
-  const state = newState(storage);
+test('偷手顺手拿走: 点击袋子立即到手并累积被注意,主动撤离存入背包并获奖励', () => {
+  const state = newState();
   const engine = new GameEngine(state, { rng: () => 0.5 });
-  const events = [];
-  engine.addEventListener('attempt', (event) => events.push(event.detail));
   engine.activate();
-  const mods = getModifiers(state.data);
-  const scene = mods.scene;
   startAndBegin(engine);
+  const mods = getModifiers(state.data);
   const round = engine.round;
   assert.equal(round.bags.length, 3);
-  assert.equal(round.bags[1].kind.name, '奶茶');
-  assert.ok(round.bags.every((bag) => bag.kind && bag.platform && bag.baseValue > 0));
-  assert.equal(round.holdMs, DESIGN.GRAB_HOLD_MS);
-  assert.equal(round.timeLimit, Math.round(scene.roundTime * DESIGN.ORDER_TIME_FACTOR));
+  assert.ok(round.bags.every((bag) => bag.kind && bag.platform && bag.conspicuous >= 1 && bag.baseValue > 0));
+  engine.shift.crowdState = 'peak';
+  engine.shift.watcherState = 'safe';
+  engine.shift.risk = 0;
+  engine.shift.riskOrders = 0;
+  round.lucky = false;
+  const first = round.bags[0];
+  const result = engine.clickBag(1, 'bag', 'manual');
+  assert.equal(result.type, first.seal ? 'crit' : 'hit');
+  assert.equal(result.faction, 'thief');
+  assert.equal(result.gain, calcGain(first.baseValue, 1, Boolean(first.seal), mods));
+  assert.equal(result.attention, first.conspicuous);
+  assert.equal(engine.shift.alert, first.conspicuous);
+  assert.equal(result.loot.freshness, 1);
+  assert.equal(state.data.satiation, 65 - DESIGN.ACTION_SATIATION_COST);
+  settle(engine);
+  assert.equal(engine.phase, PHASES.READY);
 
-  let expectedGross = 0;
-  for (let i = 0; i < scene.attempts; i += 1) {
-    assert.equal(engine.phase, PHASES.READY);
-    const current = engine.round;
-    const bagId = (i % 3) + 1;
-    const nextCombo = Math.min(mods.comboCap, engine.shift.combo + 1);
-    const expectedGain = calcGain(current.bags[bagId - 1].baseValue, nextCombo, false, mods);
-    const result = grab(engine, { bagId });
-    assert.equal(result.type, 'hit');
-    assert.equal(result.source, 'manual');
-    assert.equal(result.gain, expectedGain);
-    assert.equal(result.bagId, bagId);
-    assert.equal(result.loot.value, expectedGain);
-    assert.equal(result.loot.freshness, 1);
-    assert.ok(result.satiationCost > 0);
-    expectedGross += expectedGain;
-    finishRound(engine);
-  }
-
-  assert.equal(engine.phase, PHASES.SUMMARY);
+  engine.shift.crowdState = 'peak';
+  engine.shift.watcherState = 'safe';
+  engine.round.lucky = false;
+  const second = engine.clickBag(2, 'bag', 'manual');
+  assert.ok(second.gain > 0);
+  settle(engine);
+  assert.equal(engine.extract(), true);
   const summary = engine.lastSummary;
   assert.equal(summary.outcome, 'clean');
   assert.equal(summary.stamp, '美美撤离');
-  assert.equal(summary.hits, scene.attempts);
-  assert.equal(summary.gross, expectedGross);
-  assert.equal(summary.cleanBonus, Math.round(expectedGross * scene.cleanBonus));
-  assert.equal(summary.penalty, 0);
-  assert.equal(summary.stored, scene.attempts);
-  assert.equal(state.data.backpack.length, scene.attempts);
+  assert.equal(summary.hits, 2);
+  assert.equal(summary.stored, 2);
+  assert.equal(state.data.backpack.length, 2);
+  const gross = result.gain + second.gain;
+  assert.equal(summary.cleanBonus, Math.round(gross * mods.scene.cleanBonus));
+  assert.equal(summary.net, summary.cleanBonus);
   assert.equal(state.data.wallet, summary.cleanBonus);
-  assert.equal(state.data.satiation, 65 - scene.attempts * DESIGN.ACTION_SATIATION_COST);
-  assert.equal(state.data.stats.shifts, 1);
-  assert.equal(events.length, scene.attempts);
+  assert.equal(state.data.stats.hits, 2);
 });
 
-test('金色封签: 按住带封签袋子的封签位置触发暴击并获得更高估值', () => {
+test('贵重目标: 点走显眼贵袋估值更高,同时更容易被注意', () => {
   const state = newState();
-  const engine = new GameEngine(state, { rng: makeRng([0.5, 0.5, 0.5, 0.05]) });
+  const engine = new GameEngine(state, { rng: () => 0.5 });
   engine.activate();
-  const mods = getModifiers(state.data);
   startAndBegin(engine);
-  assert.equal(engine.round.bags[0].seal, true);
-  const result = grab(engine, { bagId: 1, part: 'seal' });
+  const mods = getModifiers(state.data);
+  engine.shift.crowdState = 'normal';
+  engine.shift.watcherState = 'safe';
+  engine.shift.risk = 0;
+  engine.round.lucky = false;
+  const bag = engine.round.bags[0];
+  bag.seal = true;
+  bag.conspicuous = 2;
+  bag.baseValue = 30;
+  const result = engine.clickBag(1, 'bag', 'manual');
   assert.equal(result.type, 'crit');
   assert.equal(result.crit, true);
+  assert.equal(result.gain, calcGain(30, 1, true, mods));
   assert.equal(result.loot.seal, true);
-  assert.equal(result.gain, calcGain(engine.round.bags[0].baseValue, 1, true, mods));
-  assert.equal(engine.shift.crits, 1);
+  assert.equal(result.attention, 2);
 });
 
-test('松手与移开: 抓取进度回落,重新按住仍可完成', () => {
+test('被注意上限: 累积被注意满额被逮,未撤外卖没收且背包旧物不受影响', () => {
   const state = newState();
+  state.addLoot([{ kindId: 'mala', name: '麻辣烫', value: 12, nutrition: 18, attr: 'agility', freshness: 1 }]);
   const engine = new GameEngine(state, { rng: () => 0.5 });
   engine.activate();
   startAndBegin(engine);
-  engine.setControl({ holding: true, bagId: 2, part: 'bag' });
-  for (let i = 0; i < 20; i += 1) engine.update(20);
-  const progress1 = engine.round.holdProgress;
-  assert.ok(progress1 > 0.42 && progress1 < 0.55);
-  engine.setControl({ holding: false, bagId: null, part: 'bag' });
-  for (let i = 0; i < 5; i += 1) engine.update(30);
-  const progress2 = engine.round.holdProgress;
-  assert.ok(progress2 > 0.04 && progress2 < progress1);
-  const result = grab(engine, { bagId: 2 });
-  assert.equal(result.type, 'hit');
-});
-
-test('超时与视线被抓: 超时警戒 +1,盯视时动手被看见', () => {
-  const state = newState();
-  const engine = new GameEngine(state, { rng: () => 0.5 });
-  engine.activate();
-  startAndBegin(engine);
-  stepUntilNotReady(engine, 15000, 80);
-  assert.equal(engine.lastResult.reason, 'timeout');
-  assert.equal(engine.lastResult.alert, 1);
-  finishRound(engine, DESIGN.MISS_RESOLVE_MS);
+  engine.shift.maxAlert = 3;
+  engine.shift.crowdState = 'normal';
+  engine.shift.watcherState = 'safe';
+  engine.shift.risk = 0;
+  engine.round.bags[0].conspicuous = 2;
+  engine.round.lucky = false;
+  const first = engine.clickBag(1, 'bag', 'manual');
+  assert.equal(first.alert, 2);
+  assert.equal(first.alertFull, false);
+  settle(engine);
   assert.equal(engine.phase, PHASES.READY);
-
-  waitForLook(engine);
-  engine.setControl({ holding: true, bagId: 2, part: 'bag' });
-  stepUntilNotReady(engine, 2000, 20);
-  assert.equal(engine.lastResult.reason, 'seen');
-  assert.equal(engine.lastResult.alert, 2);
-  assert.equal(engine.lastResult.combo, 0);
-});
-
-test('视线三态: 没往这边看到要回头到正盯着,循环推进时间符合配置', () => {
-  const state = newState();
-  const engine = new GameEngine(state, { rng: () => 0.5 });
-  engine.activate();
-  const scene = getModifiers(state.data).scene;
-  startAndBegin(engine);
-  const watcher = engine.round.watcher;
-  assert.equal(watcher.state, 'safe');
-  assert.equal(watcher.base, scene.roundTime * 1000);
-  assert.equal(watcher.warn, DESIGN.WATCHER_WARN_MS);
-  assert.ok(Math.abs(watcher.duration - 3200 * 1.03) < 0.01);
-  let toWarn = 0;
-  while (engine.round.watcher.state === 'safe' && toWarn < 6000) {
-    engine.update(20);
-    toWarn += 20;
-  }
-  assert.equal(engine.round.watcher.state, 'warn');
-  let toLook = 0;
-  while (engine.round.watcher.state === 'warn' && toLook < 2000) {
-    engine.update(20);
-    toLook += 20;
-  }
-  assert.equal(engine.round.watcher.state, 'look');
-  assert.ok(Math.abs(toLook - DESIGN.WATCHER_WARN_MS) <= 40);
-});
-
-test('连续被看见: 警戒拉满被逮,没收本轮外卖并扣封口费', () => {
-  const state = newState();
-  const engine = new GameEngine(state, { rng: () => 0.5 });
-  engine.activate();
-  const scene = getModifiers(state.data).scene;
-  state.creditCoins(100);
-  startAndBegin(engine);
-  grab(engine, { bagId: 1 });
-  finishRound(engine);
-  assert.equal(engine.shift.loot.length, 1);
-  for (let i = 0; i < scene.alertLimit; i += 1) {
-    waitForLook(engine);
-    engine.setControl({ holding: true, bagId: 2, part: 'bag' });
-    stepUntilNotReady(engine, 2000, 20);
-    engine.setControl({ holding: false, bagId: null, part: 'bag' });
-    finishRound(engine, DESIGN.MISS_RESOLVE_MS);
-  }
+  engine.shift.crowdState = 'normal';
+  engine.shift.watcherState = 'safe';
+  engine.round.bags[0].conspicuous = 2;
+  engine.round.lucky = false;
+  const second = engine.clickBag(1, 'bag', 'manual');
+  assert.equal(second.alert, 3);
+  assert.equal(second.alertFull, true);
+  settle(engine);
   assert.equal(engine.phase, PHASES.SUMMARY);
   const summary = engine.lastSummary;
   assert.equal(summary.outcome, 'caught');
-  assert.equal(summary.confiscated, 1);
+  assert.equal(summary.stamp, '被逮个正着');
   assert.equal(summary.stored, 0);
-  assert.equal(state.data.backpack.length, 0);
-  assert.equal(summary.penalty, Math.round(summary.gross * scene.catchPenalty));
-  assert.equal(state.data.wallet, 100 - summary.penalty);
+  assert.equal(summary.confiscated, 2);
+  assert.equal(state.data.backpack.length, 1);
 });
 
-test('突发回马枪: 派发折叠通知事件,盯视时动手警戒 +2', () => {
-  const state = newState();
-  const engine = new GameEngine(state, {
-    rng: makeRng([
-      0.5, 0.5, 0.5, 0.5, 0.5, 0.5, 0.5, 0.5,
-      0.5, 0.5, 0.5, 0.5, 0.1, 0.05
-    ])
-  });
-  const events = [];
-  engine.addEventListener('shift-event', (event) => events.push(event.detail));
-  engine.activate();
-  startAndBegin(engine);
-  assert.ok(engine.round.sudden);
-  assert.equal(engine.round.sudden.at, 1490);
-  let guard = 0;
-  while (
-    engine.phase === PHASES.READY
-    && !(engine.round.sudden.triggered && engine.round.watcher.state === 'look')
-    && guard < 400
-  ) {
-    engine.update(20);
-    guard += 1;
-  }
-  engine.setControl({ holding: true, bagId: 2, part: 'bag' });
-  stepUntilNotReady(engine, 2000, 20);
-  assert.equal(engine.lastResult.reason, 'spotcheck');
-  assert.equal(engine.lastResult.alertDelta, 2);
-  const spot = events.find((item) => item.kind === 'spotcheck');
-  assert.equal(spot.channel, '现场动静');
-  assert.ok(spot.summary && spot.detail);
-});
-
-test('群聊消息事件: 严查风声与夜猫望风派发摘要与详情', () => {
+test('风声与人群掩护: 严查增加被注意,高峰人群与夜猫打岔降低被注意', () => {
   const crackState = newState();
-  const crackEngine = new GameEngine(crackState, { rng: makeRng([0.05]) });
-  const crackEvents = [];
-  crackEngine.addEventListener('shift-event', (event) => crackEvents.push(event.detail));
+  const crackEngine = new GameEngine(crackState, { rng: () => 0.5 });
   crackEngine.activate();
   startAndBegin(crackEngine);
-  assert.equal(crackEvents[0].kind, 'crackdown');
-  assert.equal(crackEvents[0].channel, '群聊消息');
-  assert.ok(crackEvents[0].summary && crackEvents[0].detail);
-  assert.equal(crackEngine.shift.riskOrders, 3);
+  crackEngine.shift.crowdState = 'normal';
+  crackEngine.shift.watcherState = 'safe';
+  crackEngine.shift.risk = 1;
+  crackEngine.shift.riskOrders = 3;
+  crackEngine.round.lucky = false;
+  crackEngine.round.bags[0].conspicuous = 1;
+  const crackHit = crackEngine.clickBag(1, 'bag', 'manual');
+  assert.equal(crackHit.attention, 2);
+  assert.equal(crackEngine.shift.alert, 2);
 
-  const luckState = newState();
-  const luckEngine = new GameEngine(luckState, { rng: makeRng([0.28]) });
-  const luckEvents = [];
-  luckEngine.addEventListener('shift-event', (event) => luckEvents.push(event.detail));
-  luckEngine.activate();
-  startAndBegin(luckEngine);
-  assert.equal(luckEvents[0].kind, 'luck');
-  assert.equal(luckEvents[0].tone, 'good');
-  assert.equal(luckEngine.round.watcher.lucky, true);
+  const coverState = newState();
+  const coverEngine = new GameEngine(coverState, { rng: () => 0.5 });
+  coverEngine.activate();
+  startAndBegin(coverEngine);
+  coverEngine.shift.crowdState = 'peak';
+  coverEngine.shift.watcherState = 'safe';
+  coverEngine.shift.risk = 0;
+  coverEngine.round.lucky = true;
+  coverEngine.round.bags[0].conspicuous = 1;
+  const coverHit = coverEngine.clickBag(1, 'bag', 'manual');
+  assert.equal(coverHit.attention, 1);
+  assert.equal(coverEngine.shift.alert, 1);
 });
 
-test('提前撤离: 本轮外卖照常入背包,不扣封口费也不拿奖励', () => {
-  const state = newState();
+test('存档写入与调试: 行动中不高频写入,外部修改本地存档后自动载入', () => {
+  const storage = new MemoryStorage();
+  const thiefKey = DESIGN.FACTION_STORAGE_KEYS.thief;
+  const state = newState(storage);
   const engine = new GameEngine(state, { rng: () => 0.5 });
   engine.activate();
+  const initialText = storage.getItem(thiefKey);
   startAndBegin(engine);
-  const hit = grab(engine, { bagId: 3 });
-  finishRound(engine);
-  assert.equal(engine.finishEarly(), true);
-  const early = engine.lastSummary;
-  assert.equal(early.outcome, 'early');
-  assert.equal(early.stamp, '提前撤离');
-  assert.equal(early.cleanBonus, 0);
-  assert.equal(early.penalty, 0);
-  assert.equal(early.stored, 1);
-  assert.equal(state.data.backpack.length, 1);
-  assert.equal(state.data.wallet, 0);
-  assert.equal(hit.loot.name, state.data.backpack[0].name);
+  engine.clickBag(1, 'bag', 'manual');
+  assert.equal(storage.getItem(thiefKey), initialText, '行动中不应覆盖本地存档');
+  assert.equal(state.data.satiation, 65 - DESIGN.ACTION_SATIATION_COST);
+
+  const edited = JSON.parse(initialText);
+  edited.wallet = 12345;
+  edited.satiation = 88;
+  storage.setItem(thiefKey, JSON.stringify(edited));
+  assert.equal(state.syncExternal(), true);
+  assert.equal(state.data.wallet, 12345);
+  assert.equal(state.data.satiation, 88);
+  settle(engine);
+  assert.equal(engine.extract(), true);
+  const bonus = engine.lastSummary.cleanBonus;
+  assert.equal(state.data.wallet, 12345 + bonus);
+  assert.notEqual(storage.getItem(thiefKey), JSON.stringify(edited));
 });
 
-test('外卖生命周期: 每轮撤离后旧外卖新鲜度与售价、食用增益同步下降', () => {
+test('外卖生命周期: 每次撤离后旧外卖新鲜度与售价、食用增益同步下降', () => {
   const state = newState();
   const engine = new GameEngine(state, { rng: () => 0.5 });
   engine.activate();
   const mods = getModifiers(state.data);
   startAndBegin(engine);
-  grab(engine, { bagId: 1 });
-  engine.finishEarly();
+  engine.clickBag(1, 'bag', 'manual');
+  settle(engine);
+  engine.extract();
   const item = state.data.backpack[0];
   assert.equal(item.freshness, 1);
   const freshPrice = getSaleValue(item, mods);
@@ -470,8 +402,9 @@ test('外卖生命周期: 每轮撤离后旧外卖新鲜度与售价、食用增
 
   engine.leaveShift();
   startAndBegin(engine);
-  grab(engine, { bagId: 2 });
-  engine.finishEarly();
+  engine.clickBag(2, 'bag', 'manual');
+  settle(engine);
+  engine.extract();
   const old = state.data.backpack.find((entry) => entry.id === item.id);
   const fresh = state.data.backpack.find((entry) => entry.id !== item.id);
   assert.ok(Math.abs(old.freshness - (1 - DESIGN.FRESHNESS_DECAY_PER_ROUND)) < 1e-9);
@@ -490,7 +423,7 @@ test('饱食度约束: 每次出手扣饱食度,过低无法出发', () => {
   assert.equal(engine.startShift(), false);
   state.data.satiation = 30;
   startAndBegin(engine);
-  grab(engine, { bagId: 1 });
+  engine.clickBag(1, 'bag', 'manual');
   assert.equal(state.data.satiation, 30 - DESIGN.ACTION_SATIATION_COST);
 });
 
@@ -525,7 +458,6 @@ test('背包食用特殊属性: 概率获得特殊属性并影响修饰值', () 
   assert.ok(TRAIT_MAP[result.trait.id]);
   assert.equal(state.data.traits.length, 1);
   assert.equal(state.data.attributes.agility, 2);
-  assert.ok(getModifiers(state.data).holdMs < DESIGN.GRAB_HOLD_MS);
   assert.ok(ATTRIBUTE_INFO.agility);
 });
 
@@ -559,48 +491,24 @@ test('转售风险与彻查: 累计转售抬高被发现与彻查概率,触发�
   assert.ok(caughtState.data.wallet < 100);
 });
 
-test('存档写入与调试: 行动中不高频写入,外部修改本地存档后自动载入', () => {
-  const storage = new MemoryStorage();
-  const thiefKey = DESIGN.FACTION_STORAGE_KEYS.thief;
-  const state = newState(storage);
-  const engine = new GameEngine(state, { rng: () => 0.5 });
-  engine.activate();
-  const initialText = storage.getItem(thiefKey);
-  startAndBegin(engine);
-  grab(engine, { bagId: 1 });
-  assert.equal(storage.getItem(thiefKey), initialText, '行动中不应覆盖本地存档');
-  assert.equal(state.data.satiation, 65 - DESIGN.ACTION_SATIATION_COST);
-
-  const edited = JSON.parse(initialText);
-  edited.wallet = 12345;
-  edited.satiation = 88;
-  storage.setItem(thiefKey, JSON.stringify(edited));
-  assert.equal(state.syncExternal(), true);
-  assert.equal(state.data.wallet, 12345);
-  assert.equal(state.data.satiation, 88);
-  engine.finishEarly();
-  assert.equal(state.data.wallet, 12345);
-  assert.notEqual(storage.getItem(thiefKey), JSON.stringify(edited));
-});
-
-test('自动代班: 自动取餐带回背包,未命中记为代班失手', () => {
+test('自动代班: 自动挑动静合适的袋子下手,未命中记为手滑', () => {
   const state = newState();
   state.creditCoins(1000);
   assert.equal(state.buyUpgrade('auto').ok, true);
   assert.equal(state.setAutoEnabled(true), true);
   const engine = new GameEngine(state, { rng: () => 0.5 });
-  const events = [];
-  engine.addEventListener('attempt', (event) => events.push(event.detail));
   engine.activate();
   startAndBegin(engine, true);
   assert.equal(engine.isAutoControlling(), true);
   assert.ok(engine.round.auto);
-  stepUntilNotReady(engine, 6000, 30);
-  assert.equal(events.length, 1);
-  assert.equal(events[0].source, 'auto');
-  assert.equal(events[0].type, 'hit');
+  advanceRoundEnd(engine, 4000, 20);
+  assert.equal(engine.phase, PHASES.RESOLUTION);
+  assert.equal(engine.lastResult.source, 'auto');
+  assert.equal(engine.lastResult.type, 'hit');
+  settle(engine);
   assert.equal(engine.takeOverActiveShift(), true);
   assert.equal(state.data.autoEnabled, false);
+  assert.equal(engine.extract(), true);
 
   const slipState = newState();
   slipState.creditCoins(1000);
@@ -609,9 +517,9 @@ test('自动代班: 自动取餐带回背包,未命中记为代班失手', () =>
   const slipEngine = new GameEngine(slipState, { rng: () => 0.9 });
   slipEngine.activate();
   startAndBegin(slipEngine, true);
-  stepUntilNotReady(slipEngine, 6000, 30);
+  advanceRoundEnd(slipEngine, 4000, 20);
+  assert.equal(slipEngine.phase, PHASES.RESOLUTION);
   assert.equal(slipEngine.lastResult.reason, 'slipped');
-  assert.equal(slipEngine.lastResult.alert, 1);
 });
 
 test('离线代班: 按时长折算、4 小时封顶、低于 1 分钟与未开启不结算', () => {
@@ -722,7 +630,7 @@ test('双阵营存档: 默认抓手,两阵营交换时各自独立保存并持�
   assert.equal(getModifiers(state.data).role.name, '饿急眼的大学生');
   state.creditCoins(300);
   assert.equal(state.selectRole('worker'), true);
-  assert.equal(state.save(), undefined);
+  state.save();
 
   assert.equal(state.switchFaction('catcher'), true);
   assert.equal(state.data.wallet, 70);
@@ -775,77 +683,111 @@ test('抓手配置: 独立身份、点位与强化文案随阵营切换', () => 
   assert.equal(describeUpgrade('auto', 0, mods).current, '未解锁自动搭档');
 });
 
-test('抓手抓现行: 贼影靠近后按住目标袋推进进度,抓获结算绩效', () => {
+test('抓手抓现行: 看行为线索,等对方拿起外卖后上前核对', () => {
   const state = newFactionState('catcher', new MemoryStorage(), { rng: () => 0.5 });
   const engine = new GameEngine(state, { rng: () => 0.5 });
   engine.activate();
   startAndBegin(engine);
   const round = engine.round;
   assert.equal(round.faction, 'catcher');
-  assert.ok(round.targetBagId >= 1 && round.targetBagId <= 3);
-  assert.equal(round.watcher.state, 'hide');
-  let guard = 0;
-  while (engine.phase === PHASES.READY && round.watcher.state === 'hide' && guard < 400) {
-    engine.update(20);
-    guard += 1;
-  }
-  assert.equal(round.watcher.state, 'warn');
-  engine.setControl({ holding: true, bagId: round.targetBagId, part: 'bag' });
-  let elapsed = 0;
-  while (engine.phase === PHASES.READY && elapsed < 4000) {
-    engine.update(20);
-    elapsed += 20;
-  }
-  engine.setControl({ holding: false, bagId: null, part: 'bag' });
-  assert.equal(engine.phase, PHASES.RESOLUTION);
-  const result = engine.lastResult;
-  assert.equal(result.type, 'hit');
+  assert.ok(round.person);
+  assert.ok(round.person.cues.length > 0);
+
+  const early = engine.confront('manual');
+  assert.equal(early.type, 'ignored');
+  assert.equal(early.reason, 'early');
+
+  round.person.intent = 'thief';
+  round.person.bagId = 1;
+  round.person.pickedUp = true;
+  const target = round.bags[0];
+  const result = engine.confront('manual');
+  assert.equal(result.type, target.seal ? 'crit' : 'hit');
   assert.equal(result.faction, 'catcher');
   assert.equal(result.loot, null);
   assert.ok(result.gain > 0);
   assert.equal(engine.shift.hits, 1);
-  assert.equal(engine.finishEarly(), true);
+  assert.equal(engine.shift.alert, 0);
+  assert.equal(state.data.satiation, 65 - DESIGN.ACTION_SATIATION_COST);
+  settle(engine);
+  assert.equal(engine.extract(), true);
   const summary = engine.lastSummary;
   assert.equal(summary.faction, 'catcher');
-  assert.equal(summary.outcome, 'early');
-  assert.equal(summary.stamp, '提前交班');
+  assert.equal(summary.outcome, 'clean');
+  assert.equal(summary.stamp, '圆满收班');
   assert.equal(summary.credited, result.gain);
-  assert.equal(summary.net, result.gain);
-  assert.equal(state.data.wallet, result.gain);
+  assert.equal(summary.cleanBonus, Math.round(result.gain * getModifiers(state.data).scene.cleanBonus));
+  assert.equal(summary.net, summary.credited + summary.cleanBonus);
+  assert.equal(state.data.wallet, summary.net);
   assert.equal(state.data.stats.hits, 1);
 });
 
-test('抓手放走与失职: 不按住目标袋则贼影带走外卖,失职拉满被投诉交班', () => {
+test('抓手失职: 误拦正常取餐与放走偷手各加 1 失职,满额被投诉', () => {
   const state = newFactionState('catcher', new MemoryStorage(), { rng: () => 0.5 });
   const engine = new GameEngine(state, { rng: () => 0.5 });
   engine.activate();
-  const scene = getModifiers(state.data).scene;
   startAndBegin(engine);
-  for (let i = 0; i < scene.alertLimit; i += 1) {
-    let elapsed = 0;
-    while (engine.phase === PHASES.READY && elapsed < 12000) {
-      engine.update(20);
-      elapsed += 20;
-    }
-    assert.equal(engine.phase, PHASES.RESOLUTION);
-    const miss = engine.lastResult;
-    assert.equal(miss.reason, 'escaped');
-    assert.equal(miss.faction, 'catcher');
-    assert.equal(miss.alertDelta, 1);
-    assert.equal(miss.alert, i + 1);
-    finishRound(engine, DESIGN.MISS_RESOLVE_MS);
-  }
+  const mods = getModifiers(state.data);
+  assert.equal(engine.shift.maxAlert, mods.scene.alertLimit);
+
+  engine.round.person.intent = 'normal';
+  engine.round.person.pickedUp = true;
+  const wrong = engine.confront('manual');
+  assert.equal(wrong.type, 'miss');
+  assert.equal(wrong.reason, 'wrong_person');
+  assert.equal(wrong.alertDelta, 1);
+  settle(engine);
+  assert.equal(engine.phase, PHASES.READY);
+  assert.equal(engine.shift.alert, 1);
+
+  engine.round.person.intent = 'thief';
+  engine.round.person.approachAt = 0;
+  engine.round.person.grabAt = 0;
+  engine.round.person.leaveAt = 0;
+  engine.round.person.pickedUp = false;
+  advanceRoundEnd(engine);
+  assert.equal(engine.lastResult.reason, 'escaped');
+  assert.equal(engine.shift.alert, 2);
+  settle(engine);
+  assert.equal(engine.phase, PHASES.READY);
+
+  engine.round.person.intent = 'thief';
+  engine.round.person.approachAt = 0;
+  engine.round.person.grabAt = 0;
+  engine.round.person.leaveAt = 0;
+  engine.round.person.pickedUp = false;
+  advanceRoundEnd(engine);
+  assert.equal(engine.lastResult.reason, 'escaped');
+  assert.equal(engine.shift.alert, 3);
+  settle(engine);
   assert.equal(engine.phase, PHASES.SUMMARY);
   const summary = engine.lastSummary;
   assert.equal(summary.outcome, 'caught');
   assert.equal(summary.stamp, '失职被投诉');
   assert.equal(summary.credited, 0);
-  assert.equal(summary.penalty, 0);
-  assert.equal(summary.misses, scene.alertLimit);
+  assert.equal(summary.misses, 3);
+  assert.equal(state.data.wallet, 0);
   assert.equal(state.data.stats.caught, 1);
 });
 
-test('抓手自动搭档: 自动按目标袋抓现行,失手记为搭档走神', () => {
+test('抓手连抓: 连续抓到偷手提高连抓倍率', () => {
+  const state = newFactionState('catcher', new MemoryStorage(), { rng: () => 0.5 });
+  const engine = new GameEngine(state, { rng: () => 0.5 });
+  engine.activate();
+  startAndBegin(engine);
+  engine.round.person.intent = 'thief';
+  engine.round.person.pickedUp = true;
+  const result = engine.confront('manual');
+  assert.equal(result.combo, 1);
+  settle(engine);
+  assert.equal(engine.phase, PHASES.READY);
+  engine.round.person.intent = 'thief';
+  engine.round.person.pickedUp = true;
+  const second = engine.confront('manual');
+  assert.equal(second.combo, 2);
+});
+
+test('抓手自动搭档: 自动核对偷手,未命中记为搭档走神', () => {
   const state = newFactionState('catcher', new MemoryStorage(), { rng: () => 0.5 });
   state.creditCoins(1000);
   assert.equal(state.buyUpgrade('auto').ok, true);
@@ -855,11 +797,15 @@ test('抓手自动搭档: 自动按目标袋抓现行,失手记为搭档走神',
   startAndBegin(engine, true);
   assert.equal(engine.isAutoControlling(), true);
   assert.ok(engine.round.auto);
-  assert.equal(engine.round.auto.bagId, engine.round.targetBagId);
-  stepUntilNotReady(engine, 6000, 30);
+  engine.round.person.intent = 'thief';
+  advanceRoundEnd(engine, 4000, 20);
+  assert.equal(engine.phase, PHASES.RESOLUTION);
   assert.equal(engine.lastResult.source, 'auto');
   assert.equal(engine.lastResult.type, 'hit');
   assert.equal(engine.lastResult.faction, 'catcher');
+  settle(engine);
+  assert.equal(engine.takeOverActiveShift(), true);
+  assert.equal(engine.extract(), true);
 
   const slipState = newFactionState('catcher', new MemoryStorage(), { rng: () => 0.9 });
   slipState.creditCoins(1000);
@@ -868,9 +814,11 @@ test('抓手自动搭档: 自动按目标袋抓现行,失手记为搭档走神',
   const slipEngine = new GameEngine(slipState, { rng: () => 0.9 });
   slipEngine.activate();
   startAndBegin(slipEngine, true);
-  stepUntilNotReady(slipEngine, 6000, 30);
+  slipEngine.round.person.intent = 'thief';
+  advanceRoundEnd(slipEngine, 4000, 20);
+  assert.equal(slipEngine.phase, PHASES.RESOLUTION);
   assert.equal(slipEngine.lastResult.reason, 'slipped');
-  assert.equal(slipEngine.lastResult.alert, 1);
+  assert.equal(slipEngine.shift.alert, 1);
 });
 
 test('抓手盒饭补给: 花金币恢复精力,满精力与偷手阵营被拒', () => {
