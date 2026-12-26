@@ -7,7 +7,7 @@ export const FACTIONS = Object.freeze({
     glyph: 'shield',
     accent: '#6fd6ff',
     accent2: '#6b8cff',
-    tagline: '守住这排外卖,别让贼影得手',
+    tagline: '守住这排外卖,看清行为再核对',
     opponentName: 'AI 偷手'
   }),
   thief: Object.freeze({
@@ -17,7 +17,7 @@ export const FACTIONS = Object.freeze({
     glyph: 'mask',
     accent: '#ffb454',
     accent2: '#ff8a5b',
-    tagline: '趁值守分心,把外卖顺手带走',
+    tagline: '看准人流与显眼度,把外卖顺手带走',
     opponentName: 'AI 抓手'
   })
 });

@@ -1,6 +1,6 @@
 {
   "name": "whatif-ura-takeout-thief",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "private": true,
   "type": "module",
   "description": "假如你是一名外卖偷手 - 纯前端 Three.js 情景休闲游戏",

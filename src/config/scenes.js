@@ -137,7 +137,7 @@ const CATCHER_SCENES = Object.freeze([
     catchPenalty: 0,
     cleanBonus: 0.12,
     unlockAt: 600,
-    blurb: '替前台盯一会儿一楼外卖架,下班人群混进贼影,看清行为线索再拦,贵重外卖人赃并获更值钱。',
+    blurb: '替前台盯一会儿一楼外卖架,下班人群混进偷手,看清行为线索再拦,贵重外卖人赃并获更值钱。',
     tip: '前台小姐姐的主场: 看清行为再拦。',
     metaLine: '行为线索 · 失职上限 3 · 贵重目标更常见'
   }),
@@ -160,7 +160,7 @@ const CATCHER_SCENES = Object.freeze([
     catchPenalty: 0,
     cleanBonus: 0.15,
     unlockAt: 3200,
-    blurb: '烟火气最浓,人多手杂,人多手杂,可疑行为混在取餐潮里;只容 2 次失职,见好就收。',
+    blurb: '烟火气最浓,人多手杂,可疑行为混在取餐潮里;只容 2 次失职,见好就收。',
     tip: '夜市摊主的主场,贵重目标更常见。',
     metaLine: '行为线索 · 失职上限 2 · 贵重目标更常见'
   }),

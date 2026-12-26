@@ -500,7 +500,7 @@ svg.icon {
   transition: opacity 0.2s linear;
 }
 
-/* 小票放大栏与按住进度环 */
+/* 外卖贴纸放大栏与提示条 */
 .tag-loupe {
   position: absolute;
   left: 50%;
@@ -570,39 +570,6 @@ svg.icon {
 
 .tag-loupe.is-seal .loupe-tail {
   color: var(--gold-ink);
-}
-
-.hold-ring {
-  position: absolute;
-  z-index: 7;
-  width: 64px;
-  height: 64px;
-  margin: -32px 0 0 -32px;
-  pointer-events: none;
-  filter: drop-shadow(0 8px 14px rgba(var(--shadow-rgb), 0.55));
-}
-
-.hold-ring svg {
-  display: block;
-  width: 100%;
-  height: 100%;
-}
-
-.hold-ring-track {
-  fill: rgba(var(--glass), 0.46);
-  stroke: rgba(var(--ink-rgb), 0.28);
-  stroke-width: 4;
-}
-
-.hold-ring-progress {
-  fill: none;
-  stroke: var(--scene-accent);
-  stroke-width: 4;
-  stroke-linecap: round;
-  stroke-dasharray: 163.36;
-  stroke-dashoffset: 163.36;
-  transform: rotate(-90deg);
-  transform-origin: 32px 32px;
 }
 
 .aim-hint {
@@ -1049,6 +1016,7 @@ svg.icon {
   font-size: 13px;
   font-weight: 800;
   cursor: pointer;
+  pointer-events: auto;
   transition: filter 0.18s, transform 0.12s;
 }
 
@@ -2366,12 +2334,6 @@ svg.icon {
     font-size: 10.5px;
   }
 
-  .hold-ring {
-    width: 54px;
-    height: 54px;
-    margin: -27px 0 0 -27px;
-  }
-
   .event-banner {
     padding: 8px 10px;
   }
@@ -2561,12 +2523,6 @@ svg.icon {
   .aim-hint {
     bottom: calc(126px + env(safe-area-inset-bottom, 0px));
     font-size: 12px;
-  }
-
-  .hold-ring {
-    width: 72px;
-    height: 72px;
-    margin: -36px 0 0 -36px;
   }
 
   .event-banner {

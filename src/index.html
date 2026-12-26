@@ -48,12 +48,6 @@
           <span class="loupe-platform" id="loupePlatform">美团</span>
           <strong class="loupe-name" id="loupeName">外卖</strong>
         </div>
-        <div class="hold-ring" id="holdRing" hidden aria-hidden="true">
-          <svg viewBox="0 0 64 64">
-            <circle cx="32" cy="32" r="26" class="hold-ring-track" />
-            <circle cx="32" cy="32" r="26" class="hold-ring-progress" id="holdRingProgress" />
-          </svg>
-        </div>
         <div class="aim-hint" id="aimHint" hidden></div>
 
         <div class="idle-bar" id="idleBar">
@@ -91,20 +85,20 @@
               <strong class="hud-number"><span id="hudSatiation">65 / 100</span></strong>
             </div>
             <div class="hud-chip hud-chip-alert" id="hudAlertChip">
-              <small id="hudAlertLabel">警戒</small>
-              <div class="alert-pips" id="alertPips" aria-label="警戒值"></div>
+              <small id="hudAlertLabel">失职</small>
+              <div class="alert-pips" id="alertPips" aria-label="失职值"></div>
             </div>
           </div>
 
           <div class="hud-status">
             <div class="status-chip loot-chip" id="lootChip">
-              <span class="status-label" id="lootChipLabel">本轮战利品</span>
+              <span class="status-label" id="lootChipLabel">未交班绩效</span>
               <strong id="lootChipValue">0 份</strong>
             </div>
             <div class="status-chip watcher-chip is-safe" id="watcherChip">
               <span class="watcher-dot" aria-hidden="true"></span>
-              <span class="status-label" id="watcherChipLabel">视线</span>
-              <strong id="watcherText">背身安全</strong>
+              <span class="status-label" id="watcherChipLabel">现场</span>
+              <strong id="watcherText">有人往货架来了</strong>
             </div>
             <div class="status-chip risk-chip" id="riskChip" hidden>
               <span class="status-label">风声</span>
@@ -142,7 +136,7 @@
         <section class="faction-bar" id="factionBar" aria-label="阵营切换">
           <button class="faction-option" type="button" data-faction="catcher" aria-pressed="false">
             <span class="faction-option-icon" data-icon="shield" aria-hidden="true"></span>
-            <span class="faction-option-text"><strong>抓手</strong><small>守点抓现行</small></span>
+            <span class="faction-option-text"><strong>抓手</strong><small>观察行为再核对</small></span>
           </button>
           <button class="faction-option" type="button" data-faction="thief" aria-pressed="false">
             <span class="faction-option-icon" data-icon="mask" aria-hidden="true"></span>

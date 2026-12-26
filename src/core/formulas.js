@@ -262,8 +262,8 @@ export function describeUpgrade(upgradeId, level, mods) {
       const currentExtra = Math.floor(level / BASE_RULES.SCOUT_ALERT_EVERY_LEVELS);
       const nextExtra = Math.floor(nextLevel / BASE_RULES.SCOUT_ALERT_EVERY_LEVELS);
       return {
-        current: `动静上限 +${currentExtra}`,
-        next: `动静上限 +${nextExtra}`
+        current: `被注意上限 +${currentExtra}`,
+        next: `被注意上限 +${nextExtra}`
       };
     }
     case 'auto':

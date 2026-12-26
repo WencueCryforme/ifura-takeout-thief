@@ -1,4 +1,4 @@
-/* 主界面控制器: 双阵营界面、搜-打-撤与守点抓现行、背包处置、折叠通知与状态机/存档/音频/世界对接 */
+/* 主界面控制器: 双阵营界面、单击拿走与行为核对、背包处置、折叠通知与状态机/存档/音频/世界对接 */
 import { DESIGN } from '../config/design.js';
 import { FACTIONS, getFaction } from '../config/factions.js';
 import { getRoles } from '../config/roles.js';
@@ -38,7 +38,6 @@ const DRAG_LOOK_X = 0.0029;
 const DRAG_LOOK_Y = 0.0023;
 const KEY_LOOK_YAW = 2.0;
 const KEY_LOOK_PITCH = 1.3;
-const HOLD_RING_CIRCUMFERENCE = 2 * Math.PI * 26;
 const DRAG_CANCEL_PX = 12;
 const LOOK_KEY_CODES = new Set([
   'ArrowLeft',
@@ -203,8 +202,6 @@ export class AppUI {
     this.loupeBag = $('loupeBag');
     this.loupePlatform = $('loupePlatform');
     this.loupeName = $('loupeName');
-    this.holdRing = $('holdRing');
-    this.holdRingProgress = $('holdRingProgress');
     this.noticeStack = $('noticeStack');
     this.toastLayer = $('toastLayer');
     this.modalRoot = $('modalRoot');
@@ -241,14 +238,12 @@ export class AppUI {
     this.lastWatcherState = null;
     this.lastChipWatcher = '';
     this.hintKey = '';
-    this.lastHoldPct = -1;
     this.lastLootText = '';
     this.lastSealHidden = null;
     this.lastRiskHidden = null;
     this.lastOverlayLevel = -1;
     this.lastLoupeKey = '';
     this.lastTakeoverHidden = false;
-    this.lastRingBag = null;
     this.lastCashLabel = '';
     this.lastCashDisabled = null;
     this.hintText = undefined;
@@ -626,9 +621,6 @@ export class AppUI {
     if (this.engine.phase !== PHASES.READY || this.engine.isAutoControlling()) return;
     if (this.state.data.faction !== 'thief') return;
     const result = this.engine.clickBag(bagId, part, 'manual');
-    if (result && result.type === 'ignored' && result.reason === 'early') {
-      this.showToast('贼影还没伸手,等袋子晃起来再点', 'info');
-    }
     this.syncFocus();
   }
 
@@ -827,10 +819,7 @@ export class AppUI {
     this.clearHint();
     this.lastOverlayLevel = -1;
     this.lastLoupeKey = '';
-    this.lastHoldPct = -1;
-    this.lastRingBag = null;
     this.tagLoupe.hidden = true;
-    this.holdRing.hidden = true;
     this.setMode('shifting');
     this.updateHud();
     this.updateActionButtons();
@@ -844,12 +833,8 @@ export class AppUI {
     this.hoverBag = null;
     this.keyBag = null;
     this.pointer = null;
-    this.engine.setControl({ holding: false, bagId: null, part: 'bag' });
     this.lastLoupeKey = '';
-    this.lastRingBag = null;
-    this.lastHoldPct = -1;
     this.tagLoupe.hidden = true;
-    this.holdRing.hidden = true;
     if (this.world) {
       this.world.showRound(round);
       this.syncFocus();
@@ -869,9 +854,7 @@ export class AppUI {
     }
     this.resetPointerState();
     this.lastLoupeKey = '';
-    this.lastRingBag = null;
     this.tagLoupe.hidden = true;
-    this.holdRing.hidden = true;
 
     const labels = factionLabels(result.faction);
     if (result.type === 'crit') {
@@ -1082,7 +1065,7 @@ export class AppUI {
     }
 
     this.updateWatchCard({ ready, round, auto, faction });
-    this.updatePickGuide({ ready, round, auto, watcherState, faction, labels, shift });
+    this.updatePickGuide({ ready, round, auto, faction, shift });
     this.updateActionButtons();
   }
 
@@ -1108,9 +1091,8 @@ export class AppUI {
     this.confrontBtn.classList.toggle('is-ready', state === 'picked');
   }
 
-  updatePickGuide({ ready, round, auto, watcherState, faction = 'thief', shift = null }) {
+  updatePickGuide({ ready, round, auto, faction = 'thief', shift = null }) {
     this.updateLoupe({ ready, round, auto });
-    if (this.holdRing && !this.holdRing.hidden) this.holdRing.hidden = true;
 
     if (!ready || !round || auto) {
       this.setHint('', '');
@@ -1174,12 +1156,6 @@ export class AppUI {
     this.loupePlatform.textContent = `${bag.platform} · ${conspicuousText}`;
     this.loupeName.textContent = bag.seal ? `${bag.kind.name} · 贵重目标` : bag.kind.name;
   }
-
-  updateHoldRing() {
-    if (this.holdRing && !this.holdRing.hidden) this.holdRing.hidden = true;
-  }
-
-  updateHoldRingProgress() {}
 
   setHint(text, tone) {
     if (text === this.hintText && tone === this.hintTone) return;
@@ -1300,9 +1276,6 @@ export class AppUI {
       this.clearHint();
       this.tagLoupe.hidden = true;
       this.lastLoupeKey = '';
-      this.holdRing.hidden = true;
-      this.lastRingBag = null;
-      this.updateHoldRingProgress(0);
       this.dangerOverlay.style.opacity = '0';
       this.lastOverlayLevel = -1;
       this.takeoverBtn.hidden = true;

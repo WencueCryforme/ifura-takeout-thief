@@ -1,4 +1,4 @@
-/* Three.js 第一人称近景世界: 静态机位转头观察、直接按住袋子、环境角色与视线反馈 */
+/* Three.js 第一人称近景世界: 静态机位转头观察、点选袋子、环境角色与状态反馈 */
 import * as THREE from 'three';
 import { clamp } from '../core/formulas.js';
 import { getGlowTexture } from './kit.js';

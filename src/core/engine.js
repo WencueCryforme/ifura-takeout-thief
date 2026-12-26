@@ -131,7 +131,6 @@ export class GameEngine extends EventTarget {
     this.shift = null;
     this.lastResult = null;
     this.lastSummary = null;
-    this.control = { holding: false, bagId: null, part: 'bag' };
     this.isAutoShift = false;
     this.autoClickDone = true;
     this.startDelay = 0;
@@ -143,14 +142,6 @@ export class GameEngine extends EventTarget {
 
   emit(type, detail = {}) {
     this.dispatchEvent(new CustomEvent(type, { detail }));
-  }
-
-  setControl(next = {}) {
-    this.control = {
-      holding: Boolean(next.holding),
-      bagId: next.bagId ?? null,
-      part: next.part === 'seal' ? 'seal' : 'bag'
-    };
   }
 
   activate() {

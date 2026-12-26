@@ -2,7 +2,7 @@
 export const DESIGN = Object.freeze({
   APP_TITLE: '假如你是一名外卖偷手',
   APP_SHORT_TITLE: '外卖偷手',
-  VERSION: '0.1.0',
+  VERSION: '0.2.0',
   AUTHOR: Object.freeze({
     name: 'WencueCryforme',
     url: 'https://github.com/WencueCryforme'
