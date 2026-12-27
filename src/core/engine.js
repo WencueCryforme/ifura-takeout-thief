@@ -3,6 +3,7 @@ import { BASE_RULES, DESIGN } from '../config/design.js';
 import { getSceneEvents } from '../config/events.js';
 import { PLATFORM_NAMES, rollLootKind } from '../config/loot.js';
 import { calcGain, clamp, getModifiers, isAutoUnlocked } from './formulas.js';
+import { buildFeatures, createAiModel } from './aiModel.js';
 
 /* 三只袋子各装一份校园常见外卖; 显眼度决定下手后的被注意增量 */
 function rollBags(rng, scene, mods) {
@@ -138,6 +139,13 @@ export class GameEngine extends EventTarget {
     this.autoRestartDelay = 0;
     this.lobbyAutoDelay = 0;
     this.sessionActive = false;
+    this.ai = createAiModel();
+    this.ai.load();
+    this.lastAiFeatures = null;
+  }
+
+  clearAiMemory() {
+    this.ai.clear();
   }
 
   emit(type, detail = {}) {
@@ -327,12 +335,14 @@ export class GameEngine extends EventTarget {
       auto: null,
       resolved: false
     };
+    round.features = buildFeatures({ faction: shift.faction, bag: bags[0], shift });
     if (shift.faction === 'catcher') {
       const person = buildPerson(this.rng, bags, shift.scene, riskActive);
       round.person = person;
       round.targetBagId = person.bagId;
       if (this.isAutoControlling()) {
-        const react = DESIGN.CATCHER_AUTO_REACT_MS + this.rng() * 180;
+        const react = DESIGN.CATCHER_AUTO_REACT_MS + this.rng() * 180
+          + clamp(this.ai.score('catcher', round.features) * 60, -40, 40);
         round.auto = {
           at: Math.min(person.leaveAt - 140, person.grabAt + react)
         };
@@ -441,7 +451,12 @@ export class GameEngine extends EventTarget {
         this.finishShift();
         return;
       }
-      const chosen = fitting.reduce((best, bag) => (bag.baseValue > best.baseValue ? bag : best), fitting[0]);
+      const bagScore = (bag) => bag.baseValue * (1 + clamp(
+        this.ai.score('thief', buildFeatures({ faction: 'thief', bag, shift })) * 0.12,
+        -0.2,
+        0.2
+      ));
+      const chosen = fitting.reduce((best, bag) => (bagScore(bag) > bagScore(best) ? bag : best), fitting[0]);
       if (this.rng() >= shift.mods.autoHitRate) {
         this.resolveMiss('slipped', 'auto', chosen.id);
         return;
@@ -573,6 +588,7 @@ export class GameEngine extends EventTarget {
       roundIndex: round.index
     };
     this.lastResult = result;
+    this.lastAiFeatures = this.round?.features || null;
     round.resolved = true;
     this.phase = PHASES.RESOLUTION;
     this.resolveDelay = shift.faction === 'thief' && alertFull
@@ -622,6 +638,7 @@ export class GameEngine extends EventTarget {
       roundIndex: round.index
     };
     this.lastResult = result;
+    this.lastAiFeatures = this.round?.features || null;
     round.resolved = true;
     this.phase = PHASES.RESOLUTION;
     this.resolveDelay = DESIGN.CLICK_RESOLVE_MS;
@@ -658,7 +675,7 @@ export class GameEngine extends EventTarget {
     this.beginRound();
   }
 
-  /* 撤离 / 交班: 安全收手把未入账战利品带回; 被逮或失职拉满则未入账收益清空 */
+  /* 撤离 / 收手: 安全收手把未入账战利品带回; 被逮或失误拉满则未入账收益清空 */
   extract() {
     if (!this.shift) return false;
     if (this.phase !== PHASES.READY && this.phase !== PHASES.STARTING) return false;
@@ -696,9 +713,16 @@ export class GameEngine extends EventTarget {
     }
     const outcome = shift.caught ? 'caught' : 'clean';
     const stamp = faction === 'catcher'
-      ? outcome === 'clean' ? '圆满收班' : '失职被投诉'
+      ? outcome === 'clean' ? '顺利收手' : '失误满额收手'
       : outcome === 'clean' ? '美美撤离' : '被逮个正着';
     const wasAuto = Boolean(this.isAutoShift);
+    this.ai.record({
+      faction,
+      won: outcome === 'clean',
+      features: this.lastAiFeatures || buildFeatures({ faction, shift }),
+      opponentFeatures: this.lastAiFeatures
+    });
+    this.lastAiFeatures = null;
     this.state.recordShift({
       caught: shift.caught,
       hits: shift.hits,

@@ -6,6 +6,7 @@ import { SCENES, SCENE_MAP } from '../src/config/scenes.js';
 import { ROLES, ROLE_MAP } from '../src/config/roles.js';
 import { UPGRADES, UPGRADE_MAP } from '../src/config/upgrades.js';
 import { ATTRIBUTE_INFO, TRAIT_MAP } from '../src/config/loot.js';
+import { AI_FEATURE_COUNT, buildFeatures, createAiModel } from '../src/core/aiModel.js';
 import {
   calcGain,
   calcOfflineCoins,
@@ -164,7 +165,7 @@ test('默认存档: 初始金币、身份、点位、饱食度、背包与解锁
   for (const upgrade of UPGRADES) {
     assert.equal(data.upgrades[upgrade.id], 0);
   }
-  assert.equal(ROLES.length, 4);
+  assert.equal(ROLES.length, 7);
   assert.equal(SCENES.length, 4);
 });
 
@@ -183,7 +184,7 @@ test('点位解锁: 累计收益达标后自动可用,未达标不可选', () =>
   assert.equal(state.getUnlockedSceneCount(), 4);
 });
 
-test('身份加成: 四种身份的主加成与主场加成分别生效', () => {
+test('身份加成: 现实身份的主加成与主场加成分别生效', () => {
   const state = newState();
   let mods = getModifiers(state.data);
   assert.equal(mods.role.id, 'student');
@@ -191,17 +192,17 @@ test('身份加成: 四种身份的主加成与主场加成分别生效', () => 
   assert.ok(Math.abs(mods.affinity - 0.25) < 1e-9);
   assert.ok(Math.abs(mods.comboStep - 0.028) < 1e-9);
 
-  state.selectRole('worker');
+  state.selectRole('outsider');
   mods = getModifiers(state.data);
   assert.ok(Math.abs(mods.critMult - 2.0 * 1.25) < 1e-9);
-  state.data.totalEarned = 600;
-  state.selectScene('office');
-  assert.ok(Math.abs(getModifiers(state.data).affinity - 0.35) < 1e-9);
-  state.selectRole('nightcat');
-  assert.ok(Math.abs(getModifiers(state.data).critChance - 0.20) < 1e-9);
-  state.selectRole('scout');
-  assert.equal(getModifiers(state.data).maxAlert, 9);
-  assert.ok(Math.abs(getModifiers(state.data).windowMult - 1.18) < 1e-9);
+  state.data.totalEarned = 3200;
+  state.selectScene('market');
+  state.selectRole('repeater');
+  assert.ok(Math.abs(getModifiers(state.data).affinity - 0.30) < 1e-9);
+  assert.equal(getModifiers(state.data).maxAlert, 8);
+  state.selectRole('hajimi');
+  assert.equal(getModifiers(state.data).maxAlert, 8);
+  assert.ok(Math.abs(getModifiers(state.data).windowMult - 1.10) < 1e-9);
   assert.equal(ROLE_MAP.student.affinityScene, 'university');
 });
 
@@ -627,15 +628,15 @@ test('双阵营存档: 默认抓手,两阵营交换时各自独立保存并持�
   assert.equal(state.switchFaction('thief'), true);
   assert.equal(state.data.faction, 'thief');
   assert.equal(state.data.wallet, 0);
-  assert.equal(getModifiers(state.data).role.name, '饿急眼的大学生');
+  assert.equal(getModifiers(state.data).role.name, '错拿的学生');
   state.creditCoins(300);
-  assert.equal(state.selectRole('worker'), true);
+  assert.equal(state.selectRole('outsider'), true);
   state.save();
 
   assert.equal(state.switchFaction('catcher'), true);
   assert.equal(state.data.wallet, 70);
   assert.equal(state.data.upgrades.speed, 1);
-  assert.equal(getModifiers(state.data).role.name, '宿管阿姨');
+  assert.equal(getModifiers(state.data).role.name, '取餐学生');
 
   const reloaded = new GameState(storage);
   assert.equal(reloaded.data.faction, 'catcher');
@@ -643,7 +644,7 @@ test('双阵营存档: 默认抓手,两阵营交换时各自独立保存并持�
   assert.equal(reloaded.data.upgrades.speed, 1);
   reloaded.switchFaction('thief');
   assert.equal(reloaded.data.wallet, 300);
-  assert.equal(reloaded.data.roleId, 'worker');
+  assert.equal(reloaded.data.roleId, 'outsider');
   const meta = JSON.parse(storage.getItem(DESIGN.META_STORAGE_KEY));
   assert.equal(meta.faction, 'thief');
 });
@@ -669,17 +670,17 @@ test('抓手配置: 独立身份、点位与强化文案随阵营切换', () => 
   const state = newFactionState('catcher');
   let mods = getModifiers(state.data);
   assert.equal(mods.faction, 'catcher');
-  assert.equal(mods.role.name, '宿管阿姨');
-  assert.equal(mods.scene.name, '大学宿舍楼下值守点');
-  assert.equal(state.selectRole('worker'), true);
+  assert.equal(mods.role.name, '取餐学生');
+  assert.equal(mods.scene.name, '宿舍楼下开放式货架');
+  assert.equal(state.selectRole('guard'), true);
   mods = getModifiers(state.data);
-  assert.equal(mods.role.name, '前台小姐姐');
+  assert.equal(mods.role.name, '校卫队员');
   assert.ok(Math.abs(mods.critMult - 2.0 * 1.25) < 1e-9);
   state.creditCoins(600);
   assert.equal(state.selectScene('office'), true);
   mods = getModifiers(state.data);
-  assert.equal(mods.scene.name, '写字楼外卖架值守点');
-  assert.equal(describeUpgrade('speed', 0, mods).current, '基础绩效 +0%');
+  assert.equal(mods.scene.name, '教学楼连廊取餐点');
+  assert.equal(describeUpgrade('speed', 0, mods).current, '基础收益 +0%');
   assert.equal(describeUpgrade('auto', 0, mods).current, '未解锁自动搭档');
 });
 
@@ -714,7 +715,7 @@ test('抓手抓现行: 看行为线索,等对方拿起外卖后上前核对', ()
   const summary = engine.lastSummary;
   assert.equal(summary.faction, 'catcher');
   assert.equal(summary.outcome, 'clean');
-  assert.equal(summary.stamp, '圆满收班');
+  assert.equal(summary.stamp, '顺利收手');
   assert.equal(summary.credited, result.gain);
   assert.equal(summary.cleanBonus, Math.round(result.gain * getModifiers(state.data).scene.cleanBonus));
   assert.equal(summary.net, summary.credited + summary.cleanBonus);
@@ -722,7 +723,7 @@ test('抓手抓现行: 看行为线索,等对方拿起外卖后上前核对', ()
   assert.equal(state.data.stats.hits, 1);
 });
 
-test('抓手失职: 误拦正常取餐与放走偷手各加 1 失职,满额被投诉', () => {
+test('抓手失误: 误拦正常取餐与放走偷手各加 1 失误,满额被迫收手', () => {
   const state = newFactionState('catcher', new MemoryStorage(), { rng: () => 0.5 });
   const engine = new GameEngine(state, { rng: () => 0.5 });
   engine.activate();
@@ -763,7 +764,7 @@ test('抓手失职: 误拦正常取餐与放走偷手各加 1 失职,满额被�
   assert.equal(engine.phase, PHASES.SUMMARY);
   const summary = engine.lastSummary;
   assert.equal(summary.outcome, 'caught');
-  assert.equal(summary.stamp, '失职被投诉');
+  assert.equal(summary.stamp, '失误满额收手');
   assert.equal(summary.credited, 0);
   assert.equal(summary.misses, 3);
   assert.equal(state.data.wallet, 0);
@@ -821,7 +822,7 @@ test('抓手自动搭档: 自动核对偷手,未命中记为搭档走神', () =>
   assert.equal(slipEngine.shift.alert, 1);
 });
 
-test('抓手盒饭补给: 花金币恢复精力,满精力与偷手阵营被拒', () => {
+test('抓手顺路买饭: 花金币恢复饱食度,满饱食度与偷手阵营被拒', () => {
   const state = newFactionState('catcher');
   state.creditCoins(DESIGN.CATCHER_MEAL_COST);
   state.data.satiation = 20;
@@ -842,6 +843,54 @@ test('抓手盒饭补给: 花金币恢复精力,满精力与偷手阵营被拒',
   assert.equal(thiefState.sellItem('none').reason, 'missing');
   const otherCatcher = newFactionState('catcher');
   assert.equal(otherCatcher.sellItem('none').reason, 'faction');
+});
+
+test('对手经验进化: 双向加权与线性衰减', () => {
+  const model = createAiModel();
+  const initial = model.getState('thief');
+  assert.equal(initial.samples, 12);
+  assert.equal(initial.weights.length, AI_FEATURE_COUNT);
+  const feature = [1, 0, 0, 0, 0, 0];
+  const baseThief = model.score('thief', feature);
+  const baseCatcher = model.score('catcher', feature);
+  model.record({ faction: 'thief', won: true, features: feature });
+  const ownDelta = model.score('thief', feature) - baseThief;
+  const oppDelta = model.score('catcher', feature) - baseCatcher;
+  assert.ok(ownDelta > 0 && oppDelta < 0);
+  assert.ok(Math.abs(ownDelta + oppDelta * 3) < 1e-9);
+  let prev = ownDelta;
+  for (let i = 0; i < 8; i += 1) {
+    const before = model.score('thief', feature);
+    model.record({ faction: 'thief', won: true, features: feature });
+    const delta = model.score('thief', feature) - before;
+    assert.ok(delta < prev);
+    prev = delta;
+  }
+  const beforeLoss = model.score('thief', feature);
+  model.record({ faction: 'thief', won: false, features: feature });
+  assert.ok(model.score('thief', feature) < beforeLoss);
+});
+
+test('对手经验清空: 恢复初始体量并生成标准特征', () => {
+  const model = createAiModel();
+  const initial = model.getState('thief');
+  model.record({ faction: 'thief', won: true, features: [0, 1, 1, 0, 1, 0] });
+  assert.ok(model.getState('thief').samples > initial.samples);
+  model.clear();
+  assert.deepEqual(model.getState('thief'), initial);
+  assert.equal(model.getState('catcher').samples, 12);
+  const built = buildFeatures({
+    faction: 'thief',
+    bag: { conspicuous: 3, seal: true },
+    shift: { crowdState: 'peak', watcherState: 'patrol', alert: 2, maxAlert: 8 },
+    lastOutcome: 1
+  });
+  assert.equal(built.length, AI_FEATURE_COUNT);
+  assert.equal(built[0], 1);
+  assert.equal(built[1], 1);
+  assert.equal(built[2], 1);
+  assert.equal(built[4], 1);
+  assert.equal(built[5], 1);
 });
 
 let passed = 0;

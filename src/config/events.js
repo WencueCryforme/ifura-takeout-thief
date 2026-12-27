@@ -1,26 +1,26 @@
-/* 校园取餐现场的群聊消息、保卫处动态与人群变化 */
+/* 校园取餐现场的群聊消息与现场动静 */
 export const EVENTS = Object.freeze({
   university: Object.freeze({
-    watcher: '宿管阿姨',
+    watcher: '下课取餐的同学',
     crackdown: Object.freeze({
       channel: '群聊消息',
       title: '宿舍群寻物',
-      summary: '群里有人发外卖丢失,大家开始留意货架',
+      summary: '群里有人晒送达照片问外卖去哪了',
       text: '宿舍群里有人晒出送达照片问外卖去哪了,附近同学开始互相提醒,接下来几次下手更容易被注意。',
       orders: 3
     }),
     patrol: Object.freeze({
       channel: '现场动静',
-      title: '楼门口巡查',
-      summary: '宿管和保安在货架附近转了一圈',
-      text: '宿管和保安在楼门口货架旁多看了两眼,值守的目光更勤了,这两次下手别恋战。',
+      title: '校卫巡逻经过',
+      summary: '校卫从宿舍楼下货架旁走过',
+      text: '校卫从宿舍楼下货架旁走过并多看了两眼,认生面孔的人多了,这两次下手别恋战。',
       orders: 2
     }),
     luck: Object.freeze({
       channel: '现场动静',
       title: '下课取餐潮',
       summary: '下课铃响,取餐的人挤成一团',
-      text: '下课铃响,同学们围在货架前翻找自己的外卖,人群正好挡住值守的视线。'
+      text: '下课铃响,同学们围在货架前翻找自己的外卖,人群正好挡住旁人的视线。'
     }),
     spotcheck: Object.freeze({
       channel: '现场动静',
@@ -30,116 +30,116 @@ export const EVENTS = Object.freeze({
     })
   }),
   office: Object.freeze({
-    watcher: '前台小姐姐',
+    watcher: '课间往来的师生',
     crackdown: Object.freeze({
       channel: '群聊消息',
-      title: '物业群通知',
-      summary: '物业提醒最近外卖常丢,前台开始留意',
-      text: '物业在群里提醒最近外卖常丢,前台开始多往货架这边看,接下来几次下手更容易被注意。',
+      title: '课程群提醒',
+      summary: '有人在教学楼群问谁拿错了外卖',
+      text: '有人在课程群里问谁拿错了连廊取餐台的外卖,课间经过的人开始注意货架,接下来几次更容易被认出来。',
       orders: 3
     }),
     patrol: Object.freeze({
       channel: '现场动静',
-      title: '楼层巡查',
-      summary: '保安经过门厅多看了两眼',
-      text: '保安经过门厅多看了两眼,前台也跟着抬头,这两次收着点。',
+      title: '有老师经过',
+      summary: '课间有老师从连廊走过',
+      text: '课间有老师从连廊走过,顺手扫了一眼取餐台,这两次收着点。',
       orders: 2
     }),
     luck: Object.freeze({
       channel: '现场动静',
-      title: '电梯到层',
-      summary: '电梯门开,取餐的人挤在一起',
-      text: '电梯叮的一声到了层,下班的人围到外卖架前,人群正好挡住前台视线。'
+      title: '课间人流',
+      summary: '换教室的人挤在取餐台前',
+      text: '下课换教室的人挤在取餐台前找餐,人群正好挡住旁人的视线。'
     }),
     spotcheck: Object.freeze({
       channel: '现场动静',
-      title: '突然抬头',
-      summary: '前台像是听见动静,朝货架看过来',
-      text: '前台像是听见动静,停下手里的活朝外卖架看过来。'
+      title: '有人回头核对',
+      summary: '取餐的人举着手机对订单',
+      text: '取餐的人举着手机对着餐盒核对,抬头往货架这边看了一眼。'
     })
   }),
   market: Object.freeze({
-    watcher: '摊主',
+    watcher: '饭点找餐的人',
     crackdown: Object.freeze({
       channel: '群聊消息',
-      title: '摊主群消息',
-      summary: '群里都在说有人顺走外卖',
-      text: '摊主群里都在说最近有人顺手拿走外卖,隔壁摊主互相帮着盯摊,接下来几次下手更容易被注意。',
+      title: '食堂群寻物',
+      summary: '群里都在说饭点总少外卖',
+      text: '食堂群里都在说饭点总有人找不到自己的外卖,取餐的人开始互相提防,接下来几次下手更容易被注意。',
       orders: 3
     }),
     patrol: Object.freeze({
       channel: '现场动静',
-      title: '巡场保安',
-      summary: '夜市保安从巷口慢慢走过',
-      text: '夜市保安从巷口慢慢走过,摊主抬头多看了两眼,这两次别贪。',
+      title: '有人比对订单',
+      summary: '同学凑在临时架前逐个核对名字',
+      text: '几个同学凑在临时架前逐个核对名字和手机号尾号,这两次别贪。',
       orders: 2
     }),
     luck: Object.freeze({
       channel: '现场动静',
-      title: '夜市高峰',
-      summary: '摊位前挤满人,喊单声此起彼伏',
-      text: '夜市高峰来了,摊位前挤满人,喊单声此起彼伏,正好挡住摊主视线。'
+      title: '饭点高峰',
+      summary: '食堂北侧挤满找餐的人',
+      text: '饭点高峰来了,食堂北侧挤满找餐的人,喊名字声此起彼伏,正好挡住旁人视线。'
     }),
     spotcheck: Object.freeze({
       channel: '现场动静',
-      title: '摊主回头',
-      summary: '摊主猛地回头看向摊位',
-      text: '摊主像是察觉了什么,猛地回头看向自己的摊位。'
+      title: '有人喊住',
+      summary: '有人在临时架前喊了一声等一下',
+      text: '有人在临时架前喊了一声等一下,像是发现自己的餐不对。'
     })
   }),
   luxury: Object.freeze({
-    watcher: '值班礼宾',
+    watcher: '校门口来往的人',
     crackdown: Object.freeze({
       channel: '群聊消息',
-      title: '礼宾对讲机',
-      summary: '对讲机里提醒近期有住户投诉外卖少了一份',
-      text: '对讲机里提醒近期有住户投诉外卖少了一份,礼宾开始多留意门厅,接下来几次下手更容易被注意。',
+      title: '校园墙寻物',
+      summary: '校园墙有人发校门口外卖被顺走的帖子',
+      text: '校园墙有人发校门口外卖被顺走的帖子,还贴了送达截图,接下来几次下手更容易被认出来。',
       orders: 3
     }),
     patrol: Object.freeze({
       channel: '现场动静',
-      title: '监控巡检',
-      summary: '礼宾接到监控室例行问询',
-      text: '礼宾接到监控室例行问询,抬头留意门厅的频次变高,这两次更紧。',
+      title: '有人蹲着核对',
+      summary: '校门口有人买了一份餐坐在旁边等',
+      text: '校门口有人买了一份餐坐在旁边盯着栅栏,像是丢过餐在等人,这两次更紧。',
       orders: 2
     }),
     luck: Object.freeze({
       channel: '现场动静',
-      title: '访客到访',
-      summary: '访客和快递挤在门厅,礼宾忙不过来',
-      text: '访客和快递一起挤进门厅,礼宾忙得团团转,货架前暂时没人盯着。'
+      title: '校门取餐潮',
+      summary: '外卖车一齐到,栅栏前挤满人',
+      text: '外卖车一齐到,栅栏前挤满翻找的人,猫狗也趁乱凑过来,正好挡住视线。'
     }),
     spotcheck: Object.freeze({
       channel: '现场动静',
-      title: '对讲机响起',
-      summary: '礼宾猛地转头朝门厅看过来',
-      text: '礼宾的对讲机突然响起,他猛地转头朝门厅这边看过来。'
+      title: '有人拍视频',
+      summary: '丢过餐的同学举起手机对着栅栏',
+      text: '丢过餐的同学举起手机对着栅栏拍视频,看清情况再决定要不要伸手。'
     })
   })
 });
 
-/* 抓手值守时的群聊消息与现场动静: 警情通报、巡查与高峰人流 */
+/* 核对视角的群聊消息与现场动静 */
 export const CATCHER_EVENTS = Object.freeze({
   university: Object.freeze({
     crackdown: Object.freeze({
       channel: '群聊消息',
-      title: '保卫处通报',
-      summary: '又有同学报案外卖丢失,值守重点加强',
-      text: '保卫处刚收到几起外卖丢失报案,安排人手盯紧货架,偷手可能会更谨慎。',
+      title: '宿舍群寻物',
+      summary: '又有同学发外卖丢失的截图',
+      text: '宿舍群又有人发外卖丢失的截图,大家开始互相提醒核对订单,可疑的人下手会更谨慎。',
       orders: 3
     }),
     patrol: Object.freeze({
       channel: '现场动静',
-      title: '保安支援',
-      summary: '保安过来和你一起看货架',
-      text: '保安过来和你一起看货架,可疑人员会更谨慎,注意别误拦正常同学。',
+      title: '校卫路过',
+      summary: '校卫从宿舍楼下走过并看了眼货架',
+      text: '校卫从宿舍楼下走过并看了眼货架,可疑的人会更谨慎,注意别认错正常取餐的同学。',
       orders: 2
     }),
     luck: Object.freeze({
       channel: '现场动静',
       title: '下课取餐潮',
       summary: '下课铃响,同学们围到货架前',
-      text: '下课铃响,同学们围到货架前,人一多,偷手可能趁乱混进来。'
+      text: '下课铃响,同学们围到货架前,人一多,顺手牵羊的人可能趁乱混进来。'
     }),
     spotcheck: Object.freeze({
       channel: '现场动静',
@@ -151,85 +151,85 @@ export const CATCHER_EVENTS = Object.freeze({
   office: Object.freeze({
     crackdown: Object.freeze({
       channel: '群聊消息',
-      title: '物业通报',
-      summary: '物业通报外卖丢失投诉变多',
-      text: '物业通报外卖丢失投诉变多,前台和保安都盯得更紧,偷手可能会更谨慎。',
+      title: '课程群提醒',
+      summary: '有人在群里问谁拿错了连廊的外卖',
+      text: '有人在课程群里问谁拿错了连廊取餐台的外卖,课间经过的人都会多留意两眼。',
       orders: 3
     }),
     patrol: Object.freeze({
       channel: '现场动静',
-      title: '楼层巡查',
-      summary: '保安从门厅经过,顺手看了一眼货架',
-      text: '保安从门厅经过,顺手看了一眼货架,可疑人员会更谨慎。',
+      title: '老师经过',
+      summary: '有老师课间从连廊走过',
+      text: '有老师课间从连廊走过,顺手看了一眼取餐台,可疑的人会更谨慎。',
       orders: 2
     }),
     luck: Object.freeze({
       channel: '现场动静',
-      title: '下班取餐潮',
-      summary: '下班点一到,门厅挤满取餐的人',
-      text: '下班点一到,门厅挤满取餐的人,偷手可能趁乱混进来。'
+      title: '课间人流',
+      summary: '换教室的人挤在取餐台前',
+      text: '换教室的人挤在取餐台前,顺手牵羊的人可能趁乱混进来。'
     }),
     spotcheck: Object.freeze({
       channel: '现场动静',
-      title: '电梯开门',
-      summary: '电梯门开了,有同学折回来找外卖',
-      text: '电梯门开了,有同学折回来找外卖,看清行为再动。'
+      title: '有人对订单',
+      summary: '有同学举着手机核对餐盒',
+      text: '有同学举着手机核对餐盒,看清行为再动。'
     })
   }),
   market: Object.freeze({
     crackdown: Object.freeze({
       channel: '群聊消息',
-      title: '摊主群通报',
-      summary: '摊主群通报外卖丢失变多',
-      text: '摊主群通报外卖丢失变多,几个摊主互相帮着盯,偷手可能会更谨慎。',
+      title: '食堂群寻物',
+      summary: '食堂群说饭点总有人找不到外卖',
+      text: '食堂群说饭点总有人找不到外卖,取餐的人开始互相提醒,可疑的人会更谨慎。',
       orders: 3
     }),
     patrol: Object.freeze({
       channel: '现场动静',
-      title: '巡场保安',
-      summary: '夜市保安从巷口走过来支援',
-      text: '夜市保安从巷口走过来支援,可疑人员会更谨慎。',
+      title: '同学逐个核对',
+      summary: '几个同学凑在临时架前核对名字',
+      text: '几个同学凑在临时架前核对名字和手机号尾号,可疑的人会更谨慎。',
       orders: 2
     }),
     luck: Object.freeze({
       channel: '现场动静',
-      title: '夜市高峰',
-      summary: '夜市高峰来了,人群挤在一起',
-      text: '夜市高峰来了,人群挤在一起,偷手可能趁乱混进来。'
+      title: '饭点高峰',
+      summary: '食堂北侧挤满找餐的人',
+      text: '饭点高峰来了,食堂北侧挤满找餐的人,顺手牵羊的人可能趁乱混进来。'
     }),
     spotcheck: Object.freeze({
       channel: '现场动静',
-      title: '食客围拢',
-      summary: '食客围到货架前,视线被挡了一下',
-      text: '食客围到货架前挑外卖,视线被挡了一下,看清行为再动。'
+      title: '有人围拢',
+      summary: '取餐的人围到临时架前,视线被挡了一下',
+      text: '取餐的人围到临时架前翻找,视线被挡了一下,看清行为再动。'
     })
   }),
   luxury: Object.freeze({
     crackdown: Object.freeze({
       channel: '群聊消息',
-      title: '礼宾对讲机',
-      summary: '对讲机里提醒住户投诉外卖少了一份',
-      text: '对讲机里提醒住户投诉外卖少了一份,礼宾开始多留意门厅,偷手可能会更谨慎。',
+      title: '校园墙寻物',
+      summary: '有人发校门口外卖被顺走的帖子',
+      text: '校园墙有人发校门口外卖被顺走的帖子,还贴了送达截图,大家开始留神栅栏这边。',
       orders: 3
     }),
     patrol: Object.freeze({
       channel: '现场动静',
-      title: '监控巡检',
-      summary: '监控室例行问询,门厅盯防加强',
-      text: '监控室例行问询,门厅盯防加强,可疑人员会更谨慎。',
+      title: '有人蹲守',
+      summary: '丢过餐的同学买了一份坐在旁边等',
+      text: '丢过餐的同学买了一份坐在旁边等,可疑的人下手会更谨慎,注意别认错本校同学。',
       orders: 2
     }),
     luck: Object.freeze({
       channel: '现场动静',
-      title: '访客高峰',
-      summary: '访客和快递一起挤进门厅',
-      text: '访客和快递一起挤进门厅,偷手可能趁乱混进来。'
+      title: '校门取餐潮',
+      summary: '外卖车一齐到,栅栏前挤满人',
+      text: '外卖车一齐到,栅栏前挤满翻找的人,顺手牵羊的人可能趁乱混进来。'
     }),
     spotcheck: Object.freeze({
       channel: '现场动静',
-      title: '对讲机响起',
-      summary: '对讲机突然响起,有人折回来问外卖',
-      text: '对讲机突然响起,有人折回来问外卖,看清行为再动。'
+      title: '有人拍视频',
+      summary: '有人举起手机对着栅栏,像在留证',
+      text: '有人举起手机对着栅栏,像在留证,看清行为再动。'
     })
   })
 });

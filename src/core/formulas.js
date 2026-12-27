@@ -1,6 +1,6 @@
 /* 核心数值公式: 纯函数,便于测试与界面预览共用 */
 import { BASE_RULES, DESIGN } from '../config/design.js';
-import { getRoleMap, getRoles } from '../config/roles.js';
+import { getRoleMap, getRoles, LEGACY_ROLE_ALIASES } from '../config/roles.js';
 import { getSceneMap, getScenes } from '../config/scenes.js';
 import { getUpgradeMap, getUpgrades } from '../config/upgrades.js';
 import { TRAIT_MAP } from '../config/loot.js';
@@ -36,7 +36,9 @@ export function getNextLockedScene(state) {
 export function getRole(state) {
   const faction = getFactionId(state);
   const map = getRoleMap(faction);
-  return map[state?.roleId] || getRoles(faction)[0];
+  const rawId = state?.roleId;
+  const id = map[rawId] ? rawId : (LEGACY_ROLE_ALIASES[faction]?.[rawId] || rawId);
+  return map[id] || getRoles(faction)[0];
 }
 
 export function getScene(state) {
@@ -190,8 +192,8 @@ export function describeUpgrade(upgradeId, level, mods) {
     switch (upgradeId) {
       case 'speed':
         return {
-          current: `基础绩效 +${level * 10}%`,
-          next: `基础绩效 +${nextLevel * 10}%`
+          current: `基础收益 +${level * 10}%`,
+          next: `基础收益 +${nextLevel * 10}%`
         };
       case 'precision':
         return {
@@ -218,8 +220,8 @@ export function describeUpgrade(upgradeId, level, mods) {
         const currentExtra = Math.floor(level / BASE_RULES.SCOUT_ALERT_EVERY_LEVELS);
         const nextExtra = Math.floor(nextLevel / BASE_RULES.SCOUT_ALERT_EVERY_LEVELS);
         return {
-          current: `失职上限 +${currentExtra}`,
-          next: `失职上限 +${nextExtra}`
+          current: `失误上限 +${currentExtra}`,
+          next: `失误上限 +${nextExtra}`
         };
       }
       case 'auto':

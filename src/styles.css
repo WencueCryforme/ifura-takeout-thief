@@ -1,20 +1,20 @@
 /* 全局设计变量与基础样式: 亮色为默认,可切换暗色 */
 :root {
   color-scheme: light;
-  --bg-0: #f3efe6;
-  --bg-1: #e8e2d6;
-  --bg-2: #fffdf6;
-  --glass: 255, 253, 248;
-  --chip-rgb: 255, 251, 242;
-  --danger-rgb: 255, 233, 236;
-  --ink-rgb: 26, 32, 48;
-  --shadow-rgb: 34, 40, 58;
-  --panel: rgba(255, 253, 248, 0.94);
-  --line: rgba(26, 32, 48, 0.10);
-  --line-strong: rgba(26, 32, 48, 0.18);
-  --text: #1a2030;
-  --text-soft: #414b60;
-  --muted: #6b7488;
+  --bg-0: #ffffff;
+  --bg-1: #f2f3f5;
+  --bg-2: #ffffff;
+  --glass: 255, 255, 255;
+  --chip-rgb: 248, 249, 251;
+  --danger-rgb: 255, 235, 237;
+  --ink-rgb: 17, 20, 26;
+  --shadow-rgb: 16, 20, 28;
+  --panel: rgba(255, 255, 255, 0.96);
+  --line: rgba(17, 20, 26, 0.10);
+  --line-strong: rgba(17, 20, 26, 0.18);
+  --text: #11141a;
+  --text-soft: #3d4452;
+  --muted: #6b7280;
   --gold: #a86600;
   --gold-strong: #d98c00;
   --gold-soft: #ffe09a;
@@ -29,11 +29,11 @@
   --violet-ink: #6b4dc0;
   --on-accent: #2b1a04;
   --cta-ink: #2b1a04;
-  --panel-bg: linear-gradient(180deg, #fffdf8, #f6f1e6 72%);
-  --modal-bg: linear-gradient(180deg, #fffdf8, #f7f2e7);
-  --stage-bg: radial-gradient(120% 90% at 50% 40%, #fffdf6 0%, #f1ece0 55%, #e6e0d2 100%);
-  --scene-sky: linear-gradient(180deg, #faf5e9, #ebe5d7 70%);
-  --stage-vignette: linear-gradient(180deg, rgba(34, 40, 58, 0.10) 0%, transparent 20%, transparent 66%, rgba(34, 40, 58, 0.22) 100%);
+  --panel-bg: linear-gradient(180deg, #ffffff, #f5f6f8 72%);
+  --modal-bg: linear-gradient(180deg, #ffffff, #f7f8fa);
+  --stage-bg: radial-gradient(120% 90% at 50% 40%, #ffffff 0%, #f4f5f7 55%, #e8eaee 100%);
+  --scene-sky: linear-gradient(180deg, #ffffff, #eef0f3 70%);
+  --stage-vignette: linear-gradient(180deg, rgba(16, 20, 28, 0.08) 0%, transparent 20%, transparent 66%, rgba(16, 20, 28, 0.18) 100%);
   --sidebar-w: 356px;
   --scene-accent: #ffb454;
   --scene-accent-2: #ff8a5b;
@@ -43,20 +43,20 @@
 
 [data-theme-mode="dark"] {
   color-scheme: dark;
-  --bg-0: #05070e;
-  --bg-1: #0a0f1c;
-  --bg-2: #131b30;
-  --glass: 8, 12, 22;
-  --chip-rgb: 20, 28, 46;
-  --danger-rgb: 42, 10, 16;
+  --bg-0: #000000;
+  --bg-1: #0d0d0f;
+  --bg-2: #18181b;
+  --glass: 12, 12, 14;
+  --chip-rgb: 24, 24, 27;
+  --danger-rgb: 44, 12, 16;
   --ink-rgb: 255, 255, 255;
-  --shadow-rgb: 3, 5, 10;
-  --panel: rgba(10, 15, 28, 0.86);
-  --line: rgba(255, 255, 255, 0.08);
-  --line-strong: rgba(255, 255, 255, 0.15);
-  --text: #f2f5fb;
-  --text-soft: #c3cddf;
-  --muted: #8b97ae;
+  --shadow-rgb: 0, 0, 0;
+  --panel: rgba(16, 16, 18, 0.92);
+  --line: rgba(255, 255, 255, 0.10);
+  --line-strong: rgba(255, 255, 255, 0.18);
+  --text: #f5f5f7;
+  --text-soft: #c7c7cc;
+  --muted: #8e8e93;
   --gold: #ffc65c;
   --gold-strong: #ffb02e;
   --gold-soft: #ffd57e;
@@ -71,11 +71,11 @@
   --violet-ink: #cfc2ff;
   --on-accent: #fff;
   --cta-ink: #1c1305;
-  --panel-bg: linear-gradient(180deg, #111a2c, #080c16 72%);
-  --modal-bg: linear-gradient(180deg, #121a2e, #0b1120);
-  --stage-bg: radial-gradient(120% 90% at 50% 40%, #131b30 0%, #0a0f1c 55%, #05070e 100%);
-  --scene-sky: linear-gradient(180deg, #101728, #070b14 70%);
-  --stage-vignette: linear-gradient(180deg, rgba(3, 5, 10, 0.58) 0%, transparent 20%, transparent 66%, rgba(3, 5, 10, 0.82) 100%);
+  --panel-bg: linear-gradient(180deg, #141416, #000000 72%);
+  --modal-bg: linear-gradient(180deg, #161618, #08080a);
+  --stage-bg: radial-gradient(120% 90% at 50% 40%, #18181b 0%, #0a0a0c 55%, #000000 100%);
+  --scene-sky: linear-gradient(180deg, #121214, #000000 70%);
+  --stage-vignette: linear-gradient(180deg, rgba(0, 0, 0, 0.55) 0%, transparent 20%, transparent 66%, rgba(0, 0, 0, 0.82) 100%);
 }
 
 *,
@@ -512,9 +512,9 @@ svg.icon {
   max-width: calc(100% - 24px);
   padding: 7px 13px;
   border-radius: 13px;
-  border: 1px dashed rgba(28, 19, 5, 0.34);
-  background: rgba(247, 241, 226, 0.96);
-  color: var(--cta-ink);
+  border: 1px dashed var(--line-strong);
+  background: rgba(var(--glass), 0.96);
+  color: var(--text);
   box-shadow: 0 16px 32px -16px rgba(var(--shadow-rgb), 0.8);
   transform: translateX(-50%);
   white-space: nowrap;
@@ -532,7 +532,7 @@ svg.icon {
 .loupe-bag {
   font-size: 11px;
   font-weight: 700;
-  color: rgba(28, 19, 5, 0.62);
+  color: var(--muted);
 }
 
 .loupe-platform {
@@ -556,7 +556,7 @@ svg.icon {
 
 .loupe-tail-label {
   font-size: 10px;
-  color: rgba(28, 19, 5, 0.58);
+  color: var(--muted);
 }
 
 .loupe-tail {
@@ -635,17 +635,17 @@ svg.icon {
 
 .event-banner[data-tone="warn"] {
   border-color: rgba(255, 198, 92, 0.42);
-  background: rgba(34, 24, 8, 0.92);
+  background: rgba(255, 198, 92, 0.18);
 }
 
 .event-banner[data-tone="danger"] {
   border-color: rgba(255, 95, 109, 0.55);
-  background: rgba(44, 10, 16, 0.93);
+  background: rgba(255, 95, 109, 0.16);
 }
 
 .event-banner[data-tone="good"] {
   border-color: rgba(95, 224, 160, 0.42);
-  background: rgba(8, 30, 24, 0.92);
+  background: rgba(95, 224, 160, 0.16);
 }
 
 .event-icon {
@@ -1691,7 +1691,7 @@ svg.icon {
   max-width: 100%;
   padding: 9px 14px;
   border-radius: 12px;
-  background: rgba(12, 18, 32, 0.95);
+  background: rgba(var(--glass), 0.96);
   border: 1px solid var(--line-strong);
   box-shadow: 0 16px 40px -16px rgba(var(--shadow-rgb), 0.8);
   font-size: 12.5px;
@@ -2171,7 +2171,7 @@ svg.icon {
   width: min(400px, calc(100% - 24px));
   padding: 12px 14px;
   border-radius: 16px;
-  background: rgba(24, 14, 8, 0.92);
+  background: rgba(var(--glass), 0.94);
   border: 1px solid rgba(255, 176, 46, 0.35);
   box-shadow: 0 20px 50px -20px rgba(var(--shadow-rgb), 0.8);
   pointer-events: none;
@@ -2391,7 +2391,7 @@ svg.icon {
     border: 0;
     border-right: 1px solid var(--line);
     border-radius: 0;
-    background: linear-gradient(180deg, rgba(13, 19, 34, 0.98), rgba(6, 9, 18, 0.99));
+    background: var(--panel-bg);
     box-shadow: none;
     transform: none;
     visibility: visible;

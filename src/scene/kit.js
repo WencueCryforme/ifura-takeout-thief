@@ -36,7 +36,7 @@ export function glowMat(color, options = {}) {
 export function shade(color, amount) {
   const next = new THREE.Color(color);
   if (amount >= 0) next.lerp(new THREE.Color('#ffffff'), amount);
-  else next.lerp(new THREE.Color('#05070d'), Math.min(1, -amount));
+  else next.lerp(new THREE.Color('#6b6f76'), Math.min(1, -amount));
   return `#${next.getHexString()}`;
 }
 
@@ -207,11 +207,11 @@ export function makeFacadeTexture(options = {}) {
   const {
     width = 256,
     height = 512,
-    base = '#1c2740',
+    base = '#d8d2c5',
     top = shade(base, 0.16),
-    dark = '#0d1322',
+    dark = '#b9b2a5',
     frame = 'rgba(0,0,0,0.28)',
-    litColors = ['#ffd27a'],
+    litColors = ['#e8eef2'],
     cols = 4,
     rows = 9,
     winW = 0.56,
@@ -364,11 +364,11 @@ export function makeSign(text, options = {}) {
   const {
     width = 2.4,
     height = 0.6,
-    bg = '#0d1322',
-    fg = '#ffd27a',
+    bg = '#ffffff',
+    fg = '#3d4452',
     border = null,
-    glow = '#ffb454',
-    glowOpacity = 0.5,
+    glow = '#e0a13c',
+    glowOpacity = 0.06,
     showGlow = true,
     vertical = false,
     radius = 0.16,
@@ -465,9 +465,9 @@ export function makeTicker(text, options = {}) {
   const {
     width = 2.4,
     height = 0.32,
-    fg = '#7ff3ff',
-    bg = '#07101c',
-    border = '#28d7ff',
+    fg = '#3d4452',
+    bg = '#ffffff',
+    border = '#d0c7b4',
     speed = 0.05
   } = options;
   const canvasW = 1024;

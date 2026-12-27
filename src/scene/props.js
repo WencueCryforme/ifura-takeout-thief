@@ -48,8 +48,8 @@ export function makeTakeoutBag(color = '#f4c55d', accent = '#fff2d2') {
 }
 
 export function makeShelf({
-  frame = '#2c3448',
-  board = '#d6cfc2',
+  frame = '#b4aea1',
+  board = '#ece5d5',
   accent = '#ffb454',
   signText = '外卖暂存点',
   bagColors = ['#f2b84b', '#ff8a7a', '#6fd6ff', '#8fe3b0'],
@@ -90,8 +90,8 @@ export function makeShelf({
   const sign = makeSign(signText, {
     width: width - 0.12,
     height: 0.44,
-    bg: '#0b111d',
-    fg: '#ffe3ad',
+    bg: '#ffffff',
+    fg: '#3d4452',
     border: accent,
     glow: accent,
     glowOpacity: 0.46,
@@ -186,8 +186,8 @@ export function makeShelf({
 
 export function makeCat() {
   const group = new THREE.Group();
-  const fur = standard('#1d2034', { roughness: 0.82, metalness: 0.02 });
-  const furLight = standard('#303654', { roughness: 0.82 });
+  const fur = standard('#5c5a56', { roughness: 0.82, metalness: 0.02 });
+  const furLight = standard('#85817b', { roughness: 0.82 });
   const pink = standard('#ff93a6', { roughness: 0.7 });
   const eyeMat = glowMat('#ffd166');
   const pupilMat = new THREE.MeshBasicMaterial({ color: '#10121c' });
@@ -318,7 +318,7 @@ export function makeTree({
 
 export function makeStreetLamp({
   color = '#ffd58a',
-  pole = '#1d2438',
+  pole = '#8e9698',
   height = 3.4,
   arm = 1,
   glowOpacity = 0.55

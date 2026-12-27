@@ -74,8 +74,8 @@ const CATCHER_UPGRADES = Object.freeze([
     name: '眼力',
     glyph: 'speed',
     accent: '#6fd6ff',
-    summary: '基础绩效',
-    description: '每级使每次抓获基础绩效 +10%。',
+    summary: '基础收益',
+    description: '每级使每次抓获基础收益 +10%。',
     baseCost: 30,
     growth: 1.58,
     maxLevel: 25
@@ -118,8 +118,8 @@ const CATCHER_UPGRADES = Object.freeze([
     name: '心态',
     glyph: 'scoutUp',
     accent: '#8fe3b0',
-    summary: '失职上限',
-    description: '每 3 级使失职上限 +1,能多扛一次放走。',
+    summary: '失误上限',
+    description: '每 3 级使失误上限 +1,能多扛一次放走。',
     baseCost: 80,
     growth: 1.80,
     maxLevel: 15
@@ -130,7 +130,7 @@ const CATCHER_UPGRADES = Object.freeze([
     glyph: 'auto',
     accent: '#b39bff',
     summary: '自动核对',
-    description: '解锁后搭档自动观察线索并核对偷手,失职接近上限时自动交班,升级提高搭档命中率。',
+    description: '解锁后搭档自动观察线索并核对偷手,失误接近上限时自动收手,升级提高搭档命中率。',
     baseCost: 180,
     growth: 1.70,
     maxLevel: 10

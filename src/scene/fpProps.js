@@ -110,8 +110,8 @@ function makeSeal() {
 
 export function makePickupShelf({
   accent = '#ffb454',
-  frame = '#2d3549',
-  board = '#d7d0c2',
+  frame = '#b4aea1',
+  board = '#ece5d5',
   signText = '外卖暂存点',
   plainFrame = false
 } = {}) {
@@ -145,11 +145,11 @@ export function makePickupShelf({
     const sign = makeSign(signText, {
       width: 1.66,
       height: 0.33,
-      bg: '#0b111d',
-      fg: '#ffe3ad',
+      bg: '#ffffff',
+      fg: '#3d4452',
       border: accent,
       glow: accent,
-      glowOpacity: 0.2,
+      glowOpacity: 0.06,
       radius: 0.18
     });
     sign.position.set(0, topY + 1.08, -0.22);
@@ -233,12 +233,12 @@ export function makePickupShelf({
 export function makeWatcher({
   skin = '#f1c7a3',
   hair = '#2b2534',
-  outfit = '#4a5a86',
+  outfit = '#6b8fad',
   apron = '#e9e2d4',
   accent = '#ffb454',
   hairStyle = 'bun',
   glasses = false,
-  pants = '#222939'
+  pants = '#4b5362'
 } = {}) {
   const group = new THREE.Group();
   const skinMat = standard(skin, { roughness: 0.82 });
@@ -246,7 +246,7 @@ export function makeWatcher({
   const outfitMat = standard(outfit, { roughness: 0.82 });
   const apronMat = standard(apron, { roughness: 0.88 });
   const pantsMat = standard(pants, { roughness: 0.86 });
-  const darkMat = standard('#171b26', { roughness: 0.8 });
+  const darkMat = standard('#5b626e', { roughness: 0.8 });
 
   for (const x of [-0.115, 0.115]) {
     addBox(group, 0.145, 0.62, 0.17, pantsMat, x, 0.34, 0);

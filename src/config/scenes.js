@@ -1,8 +1,8 @@
-/* 情景点位: 偷手与抓手各有一套数值与文案,共用同一批三维主题 */
+/* 校园取餐点: 两阵营共用同一批现实地点,各有独立数值与视角文案 */
 const THIEF_SCENES = Object.freeze([
   Object.freeze({
     id: 'university',
-    name: '大学宿舍楼下',
+    name: '宿舍楼下开放式货架',
     shortName: '宿舍楼下',
     glyph: 'university',
     tag: '新手友好',
@@ -19,14 +19,14 @@ const THIEF_SCENES = Object.freeze([
     catchPenalty: 0,
     cleanBonus: 0.10,
     unlockAt: 0,
-    blurb: '宿管阿姨在值班台刷手机,外卖堆在门口暂存架上。看人流、值守和每袋的显眼度;点一下袋子顺手拿走,拿完就撤。',
+    blurb: '下课铃一响,外卖全堆在宿舍楼下的开放式货架上,包装看着都差不多。看人流、看谁在留意货架,点一下袋子顺手拿走,拿完就撤。',
     tip: '适合熟悉人群掩护与见好就收,不显眼的小件更稳。',
     metaLine: '人群掩护 · 显眼度 1~3 · 拿满 8 袋自动撤离'
   }),
   Object.freeze({
     id: 'office',
-    name: '写字楼外卖架',
-    shortName: '写字楼',
+    name: '教学楼连廊取餐点',
+    shortName: '教学楼连廊',
     glyph: 'office',
     tag: '收益更高',
     difficulty: 2,
@@ -42,14 +42,14 @@ const THIEF_SCENES = Object.freeze([
     catchPenalty: 0,
     cleanBonus: 0.12,
     unlockAt: 600,
-    blurb: '加班的灯还亮着,前台在忙自己的,外卖摆在一楼暂存架。单份收益更高,大袋、汤水和贵重外卖也更显眼。',
-    tip: '打工人主场: 算好人群和显眼度,给撤离留一手。',
-    metaLine: '动静上限 8 · 收益更高 · 封签更常见'
+    blurb: '课间十分钟,教学楼拐角的取餐台挤满人,自驾车与外卖混在一起。单份收益更高,大袋、汤水和贵重外卖也更显眼。',
+    tip: '趁课间人流混进去,算好显眼度,给撤离留一手。',
+    metaLine: '被注意上限 8 · 收益更高 · 贵重目标更常见'
   }),
   Object.freeze({
     id: 'market',
-    name: '夜市后巷',
-    shortName: '夜市',
+    name: '食堂北侧临时架',
+    shortName: '食堂北侧',
     glyph: 'market',
     tag: '高收益 · 高动静',
     difficulty: 3,
@@ -65,14 +65,14 @@ const THIEF_SCENES = Object.freeze([
     catchPenalty: 0,
     cleanBonus: 0.15,
     unlockAt: 3200,
-    blurb: '烟火气最浓,摊主在摊位后招呼客人,外卖暂存点人来人往。收益高,现场更乱,也更难藏。',
-    tip: '夜市摊主的主场,贵重目标更常见。',
+    blurb: '饭点一到,食堂北侧的临时架前全是找餐的人,喊名字的、翻袋的挤成一团。收益高,现场乱,也更难藏。',
+    tip: '饭点人挤人时最好混,贵重目标也更常见。',
     metaLine: '人群掩护 · 高收益 · 贵重目标更常见'
   }),
   Object.freeze({
     id: 'luxury',
-    name: '云顶豪宅门厅',
-    shortName: '云顶豪宅',
+    name: '校门口围墙栅栏',
+    shortName: '校门口',
     glyph: 'luxury',
     tag: '刀尖舔蜜',
     difficulty: 4,
@@ -88,8 +88,8 @@ const THIEF_SCENES = Object.freeze([
     catchPenalty: 0,
     cleanBonus: 0.18,
     unlockAt: 12800,
-    blurb: '一份和牛外卖抵得上别人半晚的收获。礼宾就在台后,门厅安静,一点显眼动作都容易被记住。',
-    tip: '退役侦察兵的主场,被注意快满就得收手。',
+    blurb: '骑手进不了校,外卖挂在围墙栅栏和校门口临时架上,来往的人一眼就能看见谁伸手。单份价值最高,也最惹眼。',
+    tip: '校外人员与猫狗都爱在这一带转,被注意快满就得收手。',
     metaLine: '人群掩护 · 单份价值最高 · 容错极低'
   })
 ]);
@@ -97,8 +97,8 @@ const THIEF_SCENES = Object.freeze([
 const CATCHER_SCENES = Object.freeze([
   Object.freeze({
     id: 'university',
-    name: '大学宿舍楼下值守点',
-    shortName: '宿舍值守',
+    name: '宿舍楼下开放式货架',
+    shortName: '宿舍楼下',
     glyph: 'university',
     tag: '新手友好',
     difficulty: 1,
@@ -114,14 +114,14 @@ const CATCHER_SCENES = Object.freeze([
     catchPenalty: 0,
     cleanBonus: 0.10,
     unlockAt: 0,
-    blurb: '替宿管阿姨盯一会儿暂存架,看行为线索:看手机订单还是空手、东张西望;等对方拿起外卖再上前核对,误拦或放走都算失职。',
-    tip: '适合熟悉行为观察与核对,拿不准就及时交班。',
-    metaLine: '行为线索 · 失职上限 3 · 连抓越多绩效越高'
+    blurb: '下课取餐的人围在货架前,有人对着手机订单翻找,有人空手东张西望。等对方真把外卖拿起来再上前核对,认错人或放跑都记一次失误。',
+    tip: '看清行为线索再核对,拿不准就先收手。',
+    metaLine: '行为线索 · 失误上限 3 · 连抓越多收益越高'
   }),
   Object.freeze({
     id: 'office',
-    name: '写字楼外卖架值守点',
-    shortName: '写字楼值守',
+    name: '教学楼连廊取餐点',
+    shortName: '教学楼连廊',
     glyph: 'office',
     tag: '节奏加快',
     difficulty: 2,
@@ -137,16 +137,16 @@ const CATCHER_SCENES = Object.freeze([
     catchPenalty: 0,
     cleanBonus: 0.12,
     unlockAt: 600,
-    blurb: '替前台盯一会儿一楼外卖架,下班人群混进偷手,看清行为线索再拦,贵重外卖人赃并获更值钱。',
-    tip: '前台小姐姐的主场: 看清行为再拦。',
-    metaLine: '行为线索 · 失职上限 3 · 贵重目标更常见'
+    blurb: '课间十分钟,教学楼拐角的取餐台人挤人,顺手拿走的人混在取餐人群里。看清行为线索再拦,贵重外卖人赃并获更值钱。',
+    tip: '认得同学、认得订单,才分得清谁是错拿谁是顺手牵羊。',
+    metaLine: '行为线索 · 失误上限 3 · 贵重目标更常见'
   }),
   Object.freeze({
     id: 'market',
-    name: '夜市后巷值守点',
-    shortName: '夜市值守',
+    name: '食堂北侧临时架',
+    shortName: '食堂北侧',
     glyph: 'market',
-    tag: '高绩效 · 高失职',
+    tag: '高收益 · 高失误',
     difficulty: 3,
     accent: '#ff7aa8',
     accent2: '#ffb347',
@@ -160,16 +160,16 @@ const CATCHER_SCENES = Object.freeze([
     catchPenalty: 0,
     cleanBonus: 0.15,
     unlockAt: 3200,
-    blurb: '烟火气最浓,人多手杂,可疑行为混在取餐潮里;只容 2 次失职,见好就收。',
-    tip: '夜市摊主的主场,贵重目标更常见。',
-    metaLine: '行为线索 · 失职上限 2 · 贵重目标更常见'
+    blurb: '饭点食堂北侧最挤,喊名字、翻袋子的人挤成一团,可疑动作也混在取餐潮里;只容两次失误,见好就收。',
+    tip: '饭点人杂,看准拿起外卖那一刻再核对。',
+    metaLine: '行为线索 · 失误上限 2 · 贵重目标更常见'
   }),
   Object.freeze({
     id: 'luxury',
-    name: '云顶豪宅门厅值守点',
-    shortName: '云顶值守',
+    name: '校门口围墙栅栏',
+    shortName: '校门口',
     glyph: 'luxury',
-    tag: '高绩效 · 高风险',
+    tag: '高收益 · 高风险',
     difficulty: 4,
     accent: '#f5c56b',
     accent2: '#ffe6ad',
@@ -183,9 +183,9 @@ const CATCHER_SCENES = Object.freeze([
     catchPenalty: 0,
     cleanBonus: 0.18,
     unlockAt: 12800,
-    blurb: '值守云顶豪宅门厅,一份和牛便当抵得上别人半晚的收获,可疑行为更隐蔽,误拦代价更高。',
-    tip: '值班礼宾的主场,容错就是绩效。',
-    metaLine: '行为线索 · 失职上限 2 · 连抓加成更高'
+    blurb: '骑手进不了校,外卖挂在围墙栅栏和校门口,校外人员与校内同学混在一起,可疑行为更隐蔽,认错人的代价也更高。',
+    tip: '非本校人员、一次拿多份,都是要看清的线索。',
+    metaLine: '行为线索 · 失误上限 2 · 连抓加成更高'
   })
 ]);
 
