@@ -31,6 +31,12 @@ function toSafeInt(value, fallback = 0) {
   return Math.max(0, Math.floor(number));
 }
 
+function toSafeWallet(value) {
+  const number = Number(value);
+  if (!Number.isFinite(number)) return 0;
+  return Math.max(Number.MIN_SAFE_INTEGER, Math.trunc(number));
+}
+
 function toSafeNumber(value, fallback = 0) {
   const number = Number(value);
   if (!Number.isFinite(number)) return fallback;
@@ -94,7 +100,7 @@ export function sanitizeState(raw, now = Date.now(), faction = DEFAULT_FACTION) 
   const clean = createDefaultState(now, factionId);
   if (!raw || typeof raw !== 'object') return clean;
 
-  clean.wallet = toSafeInt(raw.wallet, 0);
+  clean.wallet = toSafeWallet(raw.wallet);
   clean.totalEarned = Math.max(toSafeInt(raw.totalEarned, 0), clean.wallet);
   const roleMap = getRoleMap(factionId);
   clean.roleId = roleMap[raw.roleId] ? raw.roleId : clean.roleId;
@@ -408,24 +414,21 @@ export class GameState {
     return true;
   }
 
-  /* 抓手精力耗尽时用金币买份盒饭恢复,与偷手背包食用相互独立 */
+  /* 双阵营饱食不足时均可用金币买饭恢复,金币不足允许赊账,后续收益自动抵扣 */
   buyMeal() {
-    if (this.meta.faction !== 'catcher') return { ok: false, reason: 'faction' };
     const mods = getModifiers(this.data);
     if (this.data.satiation >= mods.maxSatiation) {
       return { ok: false, reason: 'full' };
     }
-    if (this.data.wallet < DESIGN.CATCHER_MEAL_COST) {
-      return { ok: false, reason: 'poor', shortfall: DESIGN.CATCHER_MEAL_COST - this.data.wallet };
-    }
     const before = this.data.satiation;
-    this.data.wallet -= DESIGN.CATCHER_MEAL_COST;
+    this.data.wallet = toSafeWallet(this.data.wallet - DESIGN.CATCHER_MEAL_COST);
     this.data.satiation = Math.min(mods.maxSatiation, this.data.satiation + DESIGN.CATCHER_MEAL_RESTORE);
     this.save();
     return {
       ok: true,
       cost: DESIGN.CATCHER_MEAL_COST,
-      restored: this.data.satiation - before
+      restored: this.data.satiation - before,
+      wallet: this.data.wallet
     };
   }
 
@@ -437,8 +440,9 @@ export class GameState {
   }
 
   debitCoins(amount) {
+    const available = Math.max(0, this.data.wallet);
     const value = Math.min(
-      this.data.wallet,
+      available,
       Math.max(0, Math.floor(Number(amount) || 0))
     );
     this.data.wallet -= value;

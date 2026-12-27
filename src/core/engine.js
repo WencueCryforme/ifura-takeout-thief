@@ -19,7 +19,7 @@ function rollBags(rng, scene, mods) {
       conspicuous: clamp((kind.conspicuous || 1) + (seal ? 1 : 0), 1, 3),
       baseValue: Math.max(
         1,
-        Math.round(kind.value * scale * mods.baseMult * mods.affinityMult)
+        Math.round(kind.value * scale * mods.baseMult * mods.incomeMult)
       )
     };
   });

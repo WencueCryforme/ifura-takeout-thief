@@ -184,26 +184,32 @@ test('点位解锁: 累计收益达标后自动可用,未达标不可选', () =>
   assert.equal(state.getUnlockedSceneCount(), 4);
 });
 
-test('身份加成: 现实身份的主加成与主场加成分别生效', () => {
+test('身份加成: 现实身份只带通用加成,不绑定点位', () => {
   const state = newState();
   let mods = getModifiers(state.data);
   assert.equal(mods.role.id, 'student');
   assert.equal(mods.scene.id, 'university');
-  assert.ok(Math.abs(mods.affinity - 0.25) < 1e-9);
+  assert.ok(Math.abs(mods.incomeBonus - 0.25) < 1e-9);
+  assert.ok(Math.abs(mods.incomeMult - 1.25) < 1e-9);
   assert.ok(Math.abs(mods.comboStep - 0.028) < 1e-9);
 
   state.selectRole('outsider');
   mods = getModifiers(state.data);
   assert.ok(Math.abs(mods.critMult - 2.0 * 1.25) < 1e-9);
+  assert.ok(Math.abs(mods.incomeMult - 1.30) < 1e-9);
   state.data.totalEarned = 3200;
   state.selectScene('market');
+  assert.ok(Math.abs(getModifiers(state.data).incomeMult - 1.30) < 1e-9);
   state.selectRole('repeater');
-  assert.ok(Math.abs(getModifiers(state.data).affinity - 0.30) < 1e-9);
+  assert.ok(Math.abs(getModifiers(state.data).incomeBonus - 0.30) < 1e-9);
   assert.equal(getModifiers(state.data).maxAlert, 8);
   state.selectRole('hajimi');
   assert.equal(getModifiers(state.data).maxAlert, 8);
   assert.ok(Math.abs(getModifiers(state.data).windowMult - 1.10) < 1e-9);
-  assert.equal(ROLE_MAP.student.affinityScene, 'university');
+  assert.equal('affinityScene' in ROLE_MAP.student, false);
+  assert.equal('affinityBonus' in ROLE_MAP.student, false);
+  const catcher = newFactionState('catcher');
+  assert.ok(Math.abs(getModifiers(catcher.data).incomeBonus - 0.25) < 1e-9);
 });
 
 test('强化购买: 余额不足被拒,费用递增,满级与自动代班解锁正确', () => {
@@ -890,7 +896,7 @@ test('抓手自动搭档: 自动核对偷手,未命中记为搭档走神', () =>
   assert.equal(slipEngine.shift.alert, 1);
 });
 
-test('抓手顺路买饭: 花金币恢复饱食度,满饱食度与偷手阵营被拒', () => {
+test('买饭与赊账: 双阵营均可花金币恢复饱食度,金币不足可赊账且满饱食度被拒', () => {
   const state = newFactionState('catcher');
   state.creditCoins(DESIGN.CATCHER_MEAL_COST);
   state.data.satiation = 20;
@@ -900,17 +906,58 @@ test('抓手顺路买饭: 花金币恢复饱食度,满饱食度与偷手阵营�
   assert.equal(result.restored, DESIGN.CATCHER_MEAL_RESTORE);
   assert.equal(state.data.satiation, 20 + DESIGN.CATCHER_MEAL_RESTORE);
   assert.equal(state.data.wallet, 0);
-  assert.equal(state.buyMeal().reason, 'poor');
+  assert.equal(result.wallet, 0);
 
-  state.creditCoins(DESIGN.CATCHER_MEAL_COST);
+  const credit = state.buyMeal();
+  assert.equal(credit.ok, true);
+  assert.equal(state.data.wallet, -DESIGN.CATCHER_MEAL_COST);
+  assert.equal(credit.wallet, -DESIGN.CATCHER_MEAL_COST);
+  state.creditCoins(DESIGN.CATCHER_MEAL_COST + 15);
+  assert.equal(state.data.wallet, 15);
+
   state.data.satiation = getModifiers(state.data).maxSatiation;
   assert.equal(state.buyMeal().reason, 'full');
 
   const thiefState = newState();
-  assert.equal(thiefState.buyMeal().reason, 'faction');
+  assert.equal(thiefState.data.backpack.length, 0);
+  thiefState.data.satiation = DESIGN.START_MIN_SATIATION - 1;
+  assert.equal(thiefState.canStartAction(), false);
+  const thiefMeal = thiefState.buyMeal();
+  assert.equal(thiefMeal.ok, true);
+  assert.equal(thiefMeal.restored, DESIGN.CATCHER_MEAL_RESTORE);
+  assert.equal(thiefMeal.wallet, -DESIGN.CATCHER_MEAL_COST);
+  assert.equal(thiefState.data.satiation, DESIGN.START_MIN_SATIATION - 1 + DESIGN.CATCHER_MEAL_RESTORE);
+  assert.equal(thiefState.canStartAction(), true);
   assert.equal(thiefState.sellItem('none').reason, 'missing');
   const otherCatcher = newFactionState('catcher');
   assert.equal(otherCatcher.sellItem('none').reason, 'faction');
+});
+
+test('饱食兜底: 负金币可保存,彻查不加深欠款,后续收益自动抵扣', () => {
+  const storage = new MemoryStorage();
+  const raw = rawSave({ wallet: -40, satiation: DESIGN.START_MIN_SATIATION - 1 });
+  storage.setItem(DESIGN.FACTION_STORAGE_KEYS.thief, JSON.stringify(raw));
+  const state = newState(storage);
+  assert.equal(state.data.wallet, -40);
+  assert.equal(state.data.backpack.length, 0);
+  assert.equal(state.canStartAction(), false);
+
+  const meal = state.buyMeal();
+  assert.equal(meal.ok, true);
+  assert.equal(state.data.wallet, -40 - DESIGN.CATCHER_MEAL_COST);
+  assert.equal(state.canStartAction(), true);
+  assert.equal(state.debitCoins(10), 0);
+  assert.equal(state.data.wallet, -40 - DESIGN.CATCHER_MEAL_COST);
+
+  const engine = new GameEngine(state, { rng: () => 0.5 });
+  engine.activate();
+  assert.equal(engine.startShift(), true);
+
+  state.creditCoins(25);
+  assert.equal(state.data.wallet, -40 - DESIGN.CATCHER_MEAL_COST + 25);
+  state.save();
+  const reloaded = newState(storage);
+  assert.equal(reloaded.data.wallet, -40 - DESIGN.CATCHER_MEAL_COST + 25);
 });
 
 test('对手经验进化: 双向加权与线性衰减', () => {

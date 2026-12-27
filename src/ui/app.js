@@ -495,7 +495,6 @@ export class AppUI {
       if (hideBackpack && this.activeTab === 'backpack') this.activeTab = 'scenes';
     }
     if (this.mealBtn) {
-      this.mealBtn.hidden = faction.id !== 'catcher';
       this.mealBtn.textContent = `买饭 ${DESIGN.CATCHER_MEAL_COST} · ${labels.resourceLabel}+${DESIGN.CATCHER_MEAL_RESTORE}`;
     }
     this.lastSatiationText = '';
@@ -1309,6 +1308,9 @@ export class AppUI {
     const text = formatNumber(data.wallet);
     this.walletValue.textContent = text;
     this.mobileWalletValue.textContent = text;
+    const debt = data.wallet < 0;
+    this.walletValue.classList.toggle('is-debt', debt);
+    this.mobileWalletValue.classList.toggle('is-debt', debt);
     if (data.wallet > this.lastWallet) {
       this.walletCard.classList.remove('is-bump');
       void this.walletCard.offsetWidth;
@@ -1393,15 +1395,13 @@ export class AppUI {
 
   updateMealButton() {
     if (!this.mealBtn) return;
-    const catcher = this.state.data.faction === 'catcher';
-    this.mealBtn.hidden = !catcher;
-    if (!catcher) return;
     const mods = getModifiers(this.state.data);
     const full = this.state.data.satiation >= mods.maxSatiation;
+    const credit = this.state.data.wallet < DESIGN.CATCHER_MEAL_COST;
     this.mealBtn.disabled = full || this.mode !== 'idle';
     this.mealBtn.textContent = full
       ? '饱食已满'
-      : `买饭 ${DESIGN.CATCHER_MEAL_COST} · 饱食+${DESIGN.CATCHER_MEAL_RESTORE}`;
+      : `${credit ? '赊账买饭' : '买饭'} ${DESIGN.CATCHER_MEAL_COST} · 饱食+${DESIGN.CATCHER_MEAL_RESTORE}`;
   }
 
   updateHud() {
@@ -1800,15 +1800,13 @@ export class AppUI {
     const result = this.state.buyMeal();
     if (!result.ok) {
       this.audio.play('deny');
-      if (result.reason === 'poor') {
-        this.showToast(`金币差 ${formatNumber(result.shortfall)}`, 'warn');
-      } else if (result.reason === 'full') {
+      if (result.reason === 'full') {
         this.showToast('饱食已满', 'info');
       }
       return;
     }
     this.audio.play('event');
-    this.showToast(`饱食 +${result.restored}`, 'good');
+    this.showToast(result.wallet < 0 ? `赊账 · 饱食 +${result.restored}` : `饱食 +${result.restored}`, 'good');
     this.refreshAll();
     this.renderActiveTab();
   }
@@ -1918,7 +1916,7 @@ export class AppUI {
           ${bonusOut}
           ${penaltyLine}
           ${lootLine}
-          <div class="summary-line is-wallet"><span>钱包现有</span><span>${formatExact(summary.wallet)} 金币</span></div>
+          <div class="summary-line is-wallet${summary.wallet < 0 ? ' is-debt' : ''}"><span>钱包现有</span><span>${formatNumber(summary.wallet)} 金币</span></div>
         </div>
         <div class="summary-actions">
           <button class="btn btn-primary" id="summaryPrimaryBtn" type="button">${stillAuto ? (catcher ? '亲自核对' : '亲自接管') : (catcher ? '继续留意' : '再来一轮')}</button>
@@ -2051,8 +2049,8 @@ export class AppUI {
           <section class="help-section">
             <h3>${icon('spark')} 成长与存档</h3>
             <ul class="help-list">
-              <li><strong>饱食度</strong><span>每次处置或值守耗 ${DESIGN.ACTION_SATIATION_COST} 点;侧栏花 ${DESIGN.CATCHER_MEAL_COST} 金币买饭恢复 ${DESIGN.CATCHER_MEAL_RESTORE} 点。</span></li>
-              <li><strong>强化与身份</strong><span>强化提收益、容差与失误上限;身份各有主场点位。</span></li>
+              <li><strong>饱食度</strong><span>每次处置或值守耗 ${DESIGN.ACTION_SATIATION_COST} 点;侧栏花 ${DESIGN.CATCHER_MEAL_COST} 金币买饭恢复 ${DESIGN.CATCHER_MEAL_RESTORE} 点,金币不足自动赊账。</span></li>
+              <li><strong>强化与身份</strong><span>强化提收益、容差与失误上限;身份加成不挑点位。</span></li>
               <li><strong>自动搭档</strong><span>Lv.1 解锁,自动核对;按空格切回手动。</span></li>
               <li><strong>存档</strong><span>两阵营独立存档;${offline}</span></li>
             </ul>
@@ -2081,7 +2079,7 @@ export class AppUI {
             <h3>${icon('coin')} 背包与成长</h3>
             <ul class="help-list">
               <li><strong>卖出</strong><span>换金币;累计转售越多,被发现与彻查概率越高。</span></li>
-              <li><strong>食用</strong><span>补饱食并加属性,有概率悟出特殊属性;放坏的不能吃。</span></li>
+              <li><strong>食用</strong><span>补饱食与属性,可能悟出特殊属性;放坏的不能吃;背包空了可买饭,金币不足自动赊账。</span></li>
               <li><strong>新鲜度</strong><span>每轮撤离后旧外卖新鲜度下降,售价与增益同步降低。</span></li>
               <li><strong>强化与代班</strong><span>强化提收益、封签率与容差;代班 Lv.1 解锁,按空格切回手动。</span></li>
             </ul>

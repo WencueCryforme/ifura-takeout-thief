@@ -1258,6 +1258,11 @@ svg.icon {
   overflow-wrap: anywhere;
 }
 
+.wallet-value.is-debt,
+.idle-wallet strong.is-debt {
+  color: var(--danger-ink);
+}
+
 .wallet-unit {
   font-size: 11px;
   color: var(--muted);
@@ -2047,6 +2052,10 @@ svg.icon {
   border-top: 1px dashed var(--line-strong);
   color: var(--text);
   font-weight: 600;
+}
+
+.summary-line.is-wallet.is-debt {
+  color: var(--danger-ink);
 }
 
 .summary-auto-note {

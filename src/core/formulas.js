@@ -112,8 +112,8 @@ export function getModifiers(state) {
   ) * comboBonusMult;
   const comboCap = BASE_RULES.BASE_COMBO_CAP
     + Math.floor(levels.combo / BASE_RULES.COMBO_CAP_EVERY_LEVELS);
-  const affinity = role.affinityScene === scene.id ? (role.affinityBonus || 0) : 0;
-  const affinityMult = 1 + affinity;
+  const incomeBonus = role.incomeBonus || 0;
+  const incomeMult = 1 + incomeBonus;
   const autoUnlocked = levels.auto >= 1;
   const autoHitRate = autoUnlocked
     ? Math.min(
@@ -154,8 +154,8 @@ export function getModifiers(state) {
     comboBonusMult,
     comboStep,
     comboCap,
-    affinity,
-    affinityMult,
+    incomeBonus,
+    incomeMult,
     autoUnlocked,
     autoHitRate,
     holdMs,
@@ -281,7 +281,7 @@ export function describeUpgrade(upgradeId, level, mods) {
 export function rollOrderValue(mods, rng = Math.random) {
   const variance = BASE_RULES.VALUE_MIN_MULT
     + rng() * (BASE_RULES.VALUE_MAX_MULT - BASE_RULES.VALUE_MIN_MULT);
-  return mods.scene.baseYield * variance * mods.baseMult * mods.affinityMult;
+  return mods.scene.baseYield * variance * mods.baseMult * mods.incomeMult;
 }
 
 export function calcGain(baseValue, comboAfter, isCrit, mods) {
@@ -352,7 +352,7 @@ export function calcOfflineCoins(mods, elapsedSeconds) {
   const cappedSeconds = Math.min(elapsedSeconds, DESIGN.OFFLINE_CAP_SECONDS);
   const { scene } = mods;
   const averageVariance = (BASE_RULES.VALUE_MIN_MULT + BASE_RULES.VALUE_MAX_MULT) / 2;
-  const avgBase = scene.baseYield * averageVariance * mods.baseMult * mods.affinityMult;
+  const avgBase = scene.baseYield * averageVariance * mods.baseMult * mods.incomeMult;
   const avgComboBonus = 1 + mods.autoHitRate * 0.65 * mods.comboCap * mods.comboStep;
   const critFactor = 1 + mods.critChance * (mods.critMult - 1);
   const expectedPerAttempt = avgBase * avgComboBonus * critFactor * mods.autoHitRate;
