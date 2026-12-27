@@ -292,6 +292,7 @@ export class GameEngine extends EventTarget {
       alert: 0,
       maxAlert: mods.maxAlert,
       caught: false,
+      catchReason: null,
       risk: 0,
       riskOrders: 0,
       events: 0,
@@ -637,6 +638,9 @@ export class GameEngine extends EventTarget {
     if (attention > 0) shift.alert = Math.min(shift.maxAlert, shift.alert + attention);
     const satiationCost = this.state.applySatiationCost(DESIGN.ACTION_SATIATION_COST, shift.mods);
     const alertFull = shift.alert >= shift.maxAlert;
+    if (shift.faction === 'thief' && alertFull && !shift.catchReason) {
+      shift.catchReason = round.spotcheck ? 'spotcheck' : 'alert';
+    }
     const result = {
       type: crit ? 'crit' : 'hit',
       reason: null,
@@ -686,6 +690,9 @@ export class GameEngine extends EventTarget {
     shift.misses += 1;
     const alertDelta = 1;
     shift.alert = Math.min(shift.maxAlert, shift.alert + alertDelta);
+    if (shift.faction === 'thief' && shift.alert >= shift.maxAlert && !shift.catchReason) {
+      shift.catchReason = reason === 'lingered' ? 'linger' : reason === 'slipped' ? 'slipped' : 'alert';
+    }
     const satiationCost = this.state.applySatiationCost(DESIGN.ACTION_SATIATION_COST, shift.mods);
     const result = {
       type: 'miss',
@@ -732,6 +739,7 @@ export class GameEngine extends EventTarget {
     }
     if (shift.alert >= shift.maxAlert) {
       shift.caught = true;
+      if (!shift.catchReason) shift.catchReason = 'alert';
       this.finishShift();
       return;
     }
@@ -843,6 +851,7 @@ export class GameEngine extends EventTarget {
       bestCombo: shift.bestCombo,
       alert: shift.alert,
       alertMax: shift.maxAlert,
+      catchReason: shift.caught ? (shift.catchReason || 'alert') : null,
       satiation: this.state.data.satiation,
       maxSatiation: shift.mods.maxSatiation,
       redHanded: shift.redHanded || 0,

@@ -327,9 +327,65 @@ test('被注意上限: 累积被注意满额被逮,未撤外卖没收且背包�
   const summary = engine.lastSummary;
   assert.equal(summary.outcome, 'caught');
   assert.equal(summary.stamp, '被逮个正着');
+  assert.equal(summary.catchReason, 'alert');
   assert.equal(summary.stored, 0);
   assert.equal(summary.confiscated, 2);
   assert.equal(state.data.backpack.length, 1);
+});
+
+test('被抓原因: 站太久被逮记为 linger,注意逐步逼近上限', () => {
+  const state = newState();
+  const engine = new GameEngine(state, { rng: () => 0.5 });
+  engine.activate();
+  startAndBegin(engine);
+  engine.shift.maxAlert = 3;
+  engine.shift.watcherState = 'safe';
+  engine.shift.risk = 0;
+  engine.shift.crowdState = 'peak';
+  let lingerEvents = 0;
+  engine.addEventListener('state-changed', (event) => {
+    if (event.detail?.reason === 'linger') lingerEvents += 1;
+  });
+  advance(engine, DESIGN.THIEF_LINGER_STEP_MS + 40);
+  assert.equal(engine.shift.alert, 1);
+  assert.equal(engine.phase, PHASES.READY);
+  assert.equal(lingerEvents, 1);
+  advance(engine, DESIGN.THIEF_LINGER_STEP_MS);
+  assert.equal(engine.shift.alert, 2);
+  assert.equal(engine.phase, PHASES.READY);
+  advance(engine, DESIGN.THIEF_LINGER_STEP_MS);
+  assert.equal(engine.shift.alert, 3);
+  settle(engine);
+  assert.equal(engine.phase, PHASES.SUMMARY);
+  const summary = engine.lastSummary;
+  assert.equal(summary.outcome, 'caught');
+  assert.equal(summary.stamp, '被逮个正着');
+  assert.equal(summary.catchReason, 'linger');
+  assert.equal(summary.hits, 0);
+  assert.equal(summary.confiscated, 0);
+});
+
+test('被抓原因: 折返时下手顶满注意记为 spotcheck', () => {
+  const state = newState();
+  const engine = new GameEngine(state, { rng: makeRng([0.5, 0.5, 0.5, 0.5, 0.25], 0.5) });
+  engine.activate();
+  startAndBegin(engine);
+  assert.equal(engine.round.spotcheck, true);
+  engine.shift.maxAlert = 3;
+  engine.shift.crowdState = 'normal';
+  engine.shift.watcherState = 'safe';
+  engine.shift.risk = 0;
+  engine.round.lucky = false;
+  engine.round.bags[0].conspicuous = 1;
+  const result = engine.clickBag(1, 'bag', 'manual');
+  assert.equal(result.alert, 3);
+  assert.equal(result.alertFull, true);
+  assert.equal(result.redHanded, true);
+  settle(engine);
+  assert.equal(engine.phase, PHASES.SUMMARY);
+  const summary = engine.lastSummary;
+  assert.equal(summary.outcome, 'caught');
+  assert.equal(summary.catchReason, 'spotcheck');
 });
 
 test('风声与人群掩护: 严查增加被注意,高峰人群与打岔降低被注意', () => {

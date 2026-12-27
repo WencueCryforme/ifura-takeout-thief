@@ -52,15 +52,14 @@ const LOOK_KEY_CODES = new Set([
 
 const WATCHER_TEXT = Object.freeze({
   thief: Object.freeze({
-    safe: '没留意',
-    warn: '看这边',
-    look: '盯着货架'
+    safe: '安全',
+    look: '被盯着'
   }),
   catcher: Object.freeze({
-    hide: '有人靠近',
-    warn: '在翻找',
-    reach: '已拿起',
-    look: '要走了'
+    hide: '走近',
+    warn: '翻找',
+    reach: '已拿',
+    look: '要走'
   })
 });
 
@@ -68,7 +67,7 @@ const FACTION_LABELS = Object.freeze({
   thief: Object.freeze({
     start: '出发',
     startHungry: '太饿了',
-    startAuto: '代班出发',
+    startAuto: '出发',
     auto: '自动代班',
     takeover: '接管',
     stopAuto: '停代班',
@@ -76,12 +75,11 @@ const FACTION_LABELS = Object.freeze({
     propLabel: '估值',
     comboLabel: '连击',
     progressLabel: '到手',
-    resourceLabel: '饱食度',
+    resourceLabel: '饱食',
     alertLabel: '注意',
-    lootLabel: '待撤',
     watcherLabel: '留意',
-    blocked: '太饿了,先撤离吃份外卖',
-    takeoverToast: '已接管,点袋就拿'
+    blocked: '太饿了',
+    takeoverToast: '已接管'
   }),
   catcher: Object.freeze({
     start: '开始留意',
@@ -94,11 +92,10 @@ const FACTION_LABELS = Object.freeze({
     propLabel: '收益',
     comboLabel: '连抓',
     progressLabel: '处置',
-    resourceLabel: '饱食度',
+    resourceLabel: '饱食',
     alertLabel: '失误',
-    lootLabel: '待收',
     watcherLabel: '现场',
-    blocked: '太饿了,先吃份饭再留意',
+    blocked: '太饿了,先吃饭',
     takeoverToast: '已切回手动'
   })
 });
@@ -150,7 +147,6 @@ export class AppUI {
     this.factionMark = $('factionMark');
     this.factionTag = $('factionTag');
     this.factionBar = $('factionBar');
-    this.factionNote = $('factionNote');
     this.mealBtn = $('mealBtn');
     this.satiationLabel = $('satiationLabel');
     this.hudEarnedLabel = $('hudEarnedLabel');
@@ -158,7 +154,7 @@ export class AppUI {
     this.hudProgressLabel = $('hudProgressLabel');
     this.hudSatiationLabel = $('hudSatiationLabel');
     this.hudAlertLabel = $('hudAlertLabel');
-    this.lootChipLabel = $('lootChipLabel');
+    this.hudAlertCount = $('hudAlertCount');
     this.watcherChipLabel = $('watcherChipLabel');
     this.walletCard = $('walletCard');
     this.walletValue = $('walletValue');
@@ -181,17 +177,15 @@ export class AppUI {
     this.shiftHud = $('shiftHud');
     this.hudEarned = $('hudEarned');
     this.hudCombo = $('hudCombo');
-    this.hudComboBonus = $('hudComboBonus');
     this.hudProgress = $('hudProgress');
     this.hudSatiation = $('hudSatiation');
     this.alertPips = $('alertPips');
     this.hudAlertChip = $('hudAlertChip');
-    this.lootChip = $('lootChip');
-    this.lootChipValue = $('lootChipValue');
     this.watcherChip = $('watcherChip');
     this.watcherText = $('watcherText');
     this.riskChip = $('riskChip');
     this.riskText = $('riskText');
+    this.dangerBanner = $('dangerBanner');
     this.takeoverBtn = $('takeoverBtn');
     this.cashOutBtn = $('cashOutBtn');
     this.stageFlash = $('stageFlash');
@@ -238,10 +232,10 @@ export class AppUI {
     this.lastWatcherState = null;
     this.lastChipWatcher = '';
     this.hintKey = '';
-    this.lastLootText = '';
     this.lastSealHidden = null;
     this.lastRiskHidden = null;
     this.lastOverlayLevel = -1;
+    this.lastDangerOn = null;
     this.lastLoupeKey = '';
     this.lastTakeoverHidden = false;
     this.lastCashLabel = '';
@@ -488,16 +482,12 @@ export class AppUI {
         button.setAttribute('aria-pressed', String(active));
       });
     }
-    if (this.factionNote) {
-      this.factionNote.textContent = `当前${faction.name} · 独立存档`;
-    }
     if (this.satiationLabel) this.satiationLabel.textContent = labels.resourceLabel;
     if (this.hudEarnedLabel) this.hudEarnedLabel.textContent = labels.propLabel;
     if (this.hudComboLabel) this.hudComboLabel.textContent = labels.comboLabel;
     if (this.hudProgressLabel) this.hudProgressLabel.textContent = labels.progressLabel;
     if (this.hudSatiationLabel) this.hudSatiationLabel.textContent = labels.resourceLabel;
     if (this.hudAlertLabel) this.hudAlertLabel.textContent = labels.alertLabel;
-    if (this.lootChipLabel) this.lootChipLabel.textContent = labels.lootLabel;
     if (this.watcherChipLabel) this.watcherChipLabel.textContent = labels.watcherLabel;
     if (this.tabBtnBackpack) {
       const hideBackpack = faction.id === 'catcher';
@@ -506,7 +496,7 @@ export class AppUI {
     }
     if (this.mealBtn) {
       this.mealBtn.hidden = faction.id !== 'catcher';
-      this.mealBtn.textContent = `顺路买份饭 ${DESIGN.CATCHER_MEAL_COST} 金币 · ${labels.resourceLabel} +${DESIGN.CATCHER_MEAL_RESTORE}`;
+      this.mealBtn.textContent = `买饭 ${DESIGN.CATCHER_MEAL_COST} · ${labels.resourceLabel}+${DESIGN.CATCHER_MEAL_RESTORE}`;
     }
     this.lastSatiationText = '';
   }
@@ -818,7 +808,6 @@ export class AppUI {
     }
     this.lastWatcherState = null;
     this.lastChipWatcher = '';
-    this.lastLootText = '';
     this.lastSealHidden = null;
     this.lastRiskHidden = null;
     this.resetPointerState();
@@ -826,8 +815,11 @@ export class AppUI {
     this.resetLook();
     this.clearHint();
     this.lastOverlayLevel = -1;
+    this.lastDangerOn = null;
     this.lastLoupeKey = '';
     this.tagLoupe.hidden = true;
+    this.app.classList.remove('is-critical');
+    if (this.dangerBanner) this.dangerBanner.hidden = true;
     this.setMode('shifting');
     this.updateHud();
     this.updateActionButtons();
@@ -856,6 +848,7 @@ export class AppUI {
   onAttempt(result) {
     const anchorBag = result.bagId || 1;
     const anchor = this.world ? this.world.projectBag(anchorBag, 0.44) : null;
+    const caughtNow = result.faction === 'thief' && result.alertFull;
     if (this.world) {
       this.world.playResult(result);
       this.world.setDanger(result.alert / result.alertMax, result.alert > 0);
@@ -867,24 +860,24 @@ export class AppUI {
     const labels = factionLabels(result.faction);
     if (result.type === 'crit') {
       this.audio.play('crit');
-      this.flashStage('crit');
+      this.flashStage(caughtNow ? 'caught' : 'crit');
       const text = result.faction === 'catcher'
         ? `人头 +${formatExact(result.gain)}`
-        : `贵重 +${formatExact(result.gain)} · 注意 +${result.attention}`;
+        : `贵重 +${formatExact(result.gain)} · 注意+${result.attention}`;
       this.spawnFloat(text, 'crit', anchor);
     } else if (result.type === 'hit') {
       this.audio.play('hit');
-      this.flashStage('hit');
+      this.flashStage(caughtNow ? 'caught' : 'hit');
       const text = result.faction === 'catcher'
         ? `人赃并获 +${formatExact(result.gain)}`
-        : `+${formatExact(result.gain)} · 注意 +${result.attention}`;
+        : `+${formatExact(result.gain)} · 注意+${result.attention}`;
       this.spawnFloat(text, 'hit', anchor);
     } else {
       const label = missLabel(result);
       this.audio.play('miss');
       this.flashStage('miss');
       const alertNote = result.alertDelta > 0
-        ? ` · ${labels.alertLabel} +${result.alertDelta}`
+        ? ` · ${labels.alertLabel}+${result.alertDelta}`
         : '';
       this.spawnFloat(`${label}${alertNote}`, 'miss', anchor);
     }
@@ -911,6 +904,9 @@ export class AppUI {
       this.world.setDanger(0, false);
     }
     this.lastWatcherState = null;
+    this.lastDangerOn = null;
+    this.app.classList.remove('is-critical');
+    if (this.dangerBanner) this.dangerBanner.hidden = true;
     if (summary.caught && summary.faction === 'thief') {
       if (this.world) this.world.playCaught();
       this.audio.play('caught');
@@ -939,10 +935,16 @@ export class AppUI {
     this.refreshAll();
   }
 
-  onStateChanged() {
+  onStateChanged(event) {
     this.updateWallet();
     this.updateSatiation();
     this.updateMealButton();
+    const reason = event?.detail?.reason;
+    if (this.mode === 'shifting') {
+      this.updateHud();
+      this.updateActionButtons();
+      if (reason === 'linger') this.onLinger();
+    }
     const newly = this.checkUnlocks();
     if (this.mode === 'idle') {
       this.updateIdleBar();
@@ -950,6 +952,24 @@ export class AppUI {
         this.renderActiveTab();
       }
     }
+  }
+
+  onLinger() {
+    const shift = this.engine.shift;
+    if (!shift || shift.alert >= shift.maxAlert) return;
+    const width = this.floatLayer.clientWidth || 1;
+    const height = this.floatLayer.clientHeight || 1;
+    this.spawnFloat('站太久 · 注意+1', 'alert', { x: width * 0.5, y: height * 0.26 });
+    this.bumpAlertChip();
+    if (shift.alert >= shift.maxAlert - 1) this.audio.play('warn');
+  }
+
+  bumpAlertChip() {
+    if (!this.hudAlertChip) return;
+    this.hudAlertChip.classList.remove('is-bump');
+    void this.hudAlertChip.offsetWidth;
+    this.hudAlertChip.classList.add('is-bump');
+    window.setTimeout(() => this.hudAlertChip.classList.remove('is-bump'), 380);
   }
 
   onAutoChange() {
@@ -1022,25 +1042,18 @@ export class AppUI {
         const state = round.state || 'approach';
         watcherState = state === 'picked' ? 'reach' : state === 'browse' ? 'warn' : state === 'left' ? 'look' : 'hide';
       } else if (shift) {
-        watcherState = shift.watcherState === 'patrol' ? 'look' : shift.watcherState === 'look' ? 'warn' : 'safe';
+        watcherState = shift.watcherState === 'safe' ? 'safe' : 'look';
       }
     }
 
     if (shift) {
-      const lootText = faction === 'catcher'
-        ? `${shift.hits} 次 · 收益 ${formatExact(shift.earned)}`
-        : `${shift.loot.length} 份 · 估值 ${formatExact(shift.earned)}`;
-      if (lootText !== this.lastLootText) {
-        this.lastLootText = lootText;
-        this.lootChipValue.textContent = lootText;
-      }
       const riskOn = shift.risk > 0;
       if (riskOn !== this.lastRiskHidden) {
         this.lastRiskHidden = riskOn;
         this.riskChip.hidden = !riskOn;
       }
       if (riskOn) {
-        const riskText = `风声 · 剩 ${shift.riskOrders} 次`;
+        const riskText = `剩 ${shift.riskOrders} 轮`;
         if (this.riskText.textContent !== riskText) this.riskText.textContent = riskText;
       }
     }
@@ -1071,14 +1084,25 @@ export class AppUI {
     }
 
     const alertRatio = shift ? shift.alert / shift.maxAlert : 0;
+    const thiefReady = ready && faction === 'thief' && Boolean(shift);
+    const watched = thiefReady && watcherState !== 'safe';
+    const lethal = thiefReady && Boolean(round) && round.bags.every(
+      (bag) => shift.alert + this.engine.thiefAttentionDelta(bag) >= shift.maxAlert
+    );
+    const critical = thiefReady && (shift.alert >= shift.maxAlert - 1 || lethal);
     if (this.world) {
       this.world.setDanger(alertRatio, Boolean(shift && shift.alert > 0 && ready));
     }
-    const level = ready ? alertRatio * 0.28 : 0;
+    const level = ready ? clamp(alertRatio * 0.34 + (watched ? 0.04 : 0), 0, 0.46) : 0;
     const rounded = Math.round(level * 100) / 100;
     if (rounded !== this.lastOverlayLevel) {
       this.lastOverlayLevel = rounded;
       this.dangerOverlay.style.opacity = String(rounded);
+    }
+    if (critical !== this.lastDangerOn) {
+      this.lastDangerOn = critical;
+      this.app.classList.toggle('is-critical', critical);
+      if (this.dangerBanner) this.dangerBanner.hidden = !critical;
     }
 
     this.updateWatchCard({ ready, round, auto, faction });
@@ -1096,7 +1120,7 @@ export class AppUI {
     }
     const person = round.person;
     const state = round.state || 'approach';
-    const title = state === 'picked' ? '已拿起' : state === 'browse' ? '在翻找' : '走近中';
+    const title = state === 'picked' ? '已拿起' : state === 'browse' ? '翻找中' : '走近';
     const key = `${person.bagId}|${state}|${person.cues.join('|')}`;
     if (key !== this.lastWatchKey) {
       this.lastWatchKey = key;
@@ -1129,29 +1153,16 @@ export class AppUI {
     const inspect = this.hoverBag || this.keyBag;
     const bag = inspect?.bagId ? round.bags[inspect.bagId - 1] : null;
     if (!bag) {
-      const crowdText = shift?.crowdState === 'peak' ? '高峰掩护'
-        : shift?.crowdState === 'sparse' ? '人少易显眼' : '人流一般';
-      const watcherText = shift?.watcherState === 'safe' ? '没留意'
-        : shift?.watcherState === 'patrol' ? '巡查中' : '看这边';
-      const spotText = round.spotcheck ? ' · 有人折返' : '';
-      this.setHint(`${crowdText} · ${watcherText}${spotText}`, round.spotcheck ? 'danger' : '');
+      this.setHint('', '');
       return;
     }
     const attention = this.engine.thiefAttentionDelta(bag);
     const wouldCatch = Boolean(shift && shift.alert + attention >= shift.maxAlert);
-    let hint = '';
-    let tone = '';
     if (wouldCatch) {
-      hint = '会被逮 · 先撤';
-      tone = 'danger';
-    } else if (bag.seal) {
-      hint = `${bag.kind.name} · 贵重 注意+${attention}`;
-      tone = 'good';
+      this.setHint('会被逮 · 先撤', 'danger');
     } else {
-      hint = `${bag.kind.name} · 注意+${attention}`;
-      tone = '';
+      this.setHint(`注意 +${attention}`, bag.seal ? 'good' : '');
     }
-    this.setHint(hint, tone);
   }
 
   updateLoupe({ ready, round, auto }) {
@@ -1219,55 +1230,23 @@ export class AppUI {
     }
   }
 
-  /* 左下角通知: 默认折叠摘要,点击展开详情 */
+  /* 现场动静只留一行标题,几秒后自动收起 */
   pushNotice(detail) {
     if (!detail) return;
     const tone = detail.tone || 'warn';
-    const notice = document.createElement('article');
+    const notice = document.createElement('div');
     notice.className = `notice is-${tone}`;
-    notice.dataset.channel = detail.channel || '现场动静';
-
-    const head = document.createElement('button');
-    head.type = 'button';
-    head.className = 'notice-head';
-    head.setAttribute('aria-expanded', 'false');
-    const tag = document.createElement('span');
-    tag.className = 'notice-tag';
-    tag.textContent = detail.channel || '现场动静';
-    const title = document.createElement('strong');
-    title.textContent = detail.title || '通知';
-    const summary = document.createElement('span');
-    summary.className = 'notice-summary';
-    summary.textContent = detail.summary || '';
-    const caret = document.createElement('span');
-    caret.className = 'notice-caret';
-    caret.setAttribute('aria-hidden', 'true');
-    caret.textContent = '+';
-    head.append(tag, title, summary, caret);
-
-    const body = document.createElement('div');
-    body.className = 'notice-detail';
-    body.hidden = true;
-    body.textContent = detail.detail || detail.summary || '';
-
-    head.addEventListener('click', () => {
-      const expanded = head.getAttribute('aria-expanded') === 'true';
-      head.setAttribute('aria-expanded', String(!expanded));
-      body.hidden = expanded;
-      caret.textContent = expanded ? '+' : '−';
-    });
-
-    notice.append(head, body);
+    notice.textContent = detail.title || '动静';
     this.noticeStack.appendChild(notice);
-    while (this.noticeStack.children.length > 3) {
+    while (this.noticeStack.children.length > 2) {
       this.noticeStack.firstElementChild.remove();
     }
     window.requestAnimationFrame(() => notice.classList.add('is-show'));
     window.setTimeout(() => {
       notice.classList.remove('is-show');
       notice.classList.add('is-out');
-      window.setTimeout(() => notice.remove(), 260);
-    }, tone === 'danger' ? 14000 : 11000);
+      window.setTimeout(() => notice.remove(), 240);
+    }, tone === 'danger' ? 5000 : 3600);
     this.audio.play(tone === 'good' ? 'event' : 'warn');
   }
 
@@ -1297,6 +1276,9 @@ export class AppUI {
       this.lastLoupeKey = '';
       this.dangerOverlay.style.opacity = '0';
       this.lastOverlayLevel = -1;
+      this.lastDangerOn = null;
+      this.app.classList.remove('is-critical');
+      if (this.dangerBanner) this.dangerBanner.hidden = true;
       this.takeoverBtn.hidden = true;
       this.lastTakeoverHidden = false;
       if (mode === 'summary') {
@@ -1419,7 +1401,7 @@ export class AppUI {
     this.mealBtn.disabled = full || this.mode !== 'idle';
     this.mealBtn.textContent = full
       ? '饱食已满'
-      : `顺路买份饭 ${DESIGN.CATCHER_MEAL_COST} 金币 · 饱食 +${DESIGN.CATCHER_MEAL_RESTORE}`;
+      : `买饭 ${DESIGN.CATCHER_MEAL_COST} · 饱食+${DESIGN.CATCHER_MEAL_RESTORE}`;
   }
 
   updateHud() {
@@ -1429,14 +1411,19 @@ export class AppUI {
     const mods = shift.mods;
     this.hudEarned.textContent = formatExact(shift.earned);
     this.hudCombo.textContent = `×${shift.combo}`;
-    this.hudComboBonus.textContent = `+${(shift.combo * mods.comboStep * 100).toFixed(1)}%`;
     this.hudProgress.textContent = shift.faction === 'catcher' ? `${shift.hits} 次` : `${shift.hits} 份`;
     this.hudSatiation.textContent = `${Math.round(this.state.data.satiation)} / ${mods.maxSatiation}`;
     this.panelSatiation.textContent = this.hudSatiation.textContent;
     this.alertPips.innerHTML = this.buildPips(shift.alert, shift.maxAlert);
+    if (this.hudAlertCount) this.hudAlertCount.textContent = `${shift.alert}/${shift.maxAlert}`;
     const labels = factionLabels(shift.faction);
     this.alertPips.setAttribute('aria-label', `${labels.alertLabel} ${shift.alert} / ${shift.maxAlert}`);
-    this.hudAlertChip.classList.toggle('is-danger', shift.alert >= shift.maxAlert - 1);
+    const round = snapshot.round;
+    const lethal = shift.faction === 'thief'
+      && snapshot.phase === PHASES.READY
+      && Boolean(round)
+      && round.bags.every((bag) => shift.alert + this.engine.thiefAttentionDelta(bag) >= shift.maxAlert);
+    this.hudAlertChip.classList.toggle('is-danger', shift.alert >= shift.maxAlert - 1 || lethal);
   }
 
   buildPips(alert, maxAlert) {
@@ -1475,14 +1462,15 @@ export class AppUI {
     const data = this.state.data;
     const catcher = data.faction === 'catcher';
     const sealLabel = catcher ? '贵重率' : '封签率';
-    const cycleLabel = '节奏';
     const cards = getScenes(data.faction).map((scene) => {
       const unlocked = isSceneUnlocked(scene, data);
       const selected = data.sceneId === scene.id;
       let buttonLabel = '切换';
       if (!unlocked) buttonLabel = `${icon('lock')}未解锁`;
       else if (selected) buttonLabel = `${icon('check')}当前`;
-      const desc = unlocked ? scene.metaLine : `累计收益 ${formatNumber(scene.unlockAt)} 解锁`;
+      const desc = unlocked
+        ? `收益 ${scene.baseYield} · ${sealLabel} ${formatPercent(scene.critRate)} · ${catcher ? '人赃并获' : '暴击'} ${formatMultiplier(scene.critMult)} · ${scene.roundTime.toFixed(2)}s`
+        : `累计收益 ${formatNumber(scene.unlockAt)} 解锁`;
       return `<article class="card scene-card ${selected ? 'is-selected' : ''} ${unlocked ? '' : 'is-locked'}" data-scene-id="${scene.id}" style="--card-accent:${scene.accent};--card-accent-2:${scene.accent2}">
         <div class="card-top">
           <span class="card-icon">${icon(scene.glyph)}</span>
@@ -1490,15 +1478,9 @@ export class AppUI {
             <div class="title-line"><h3>${scene.name}</h3></div>
             <p class="card-desc">${desc}</p>
           </div>
-        </div>
-        <div class="stat-pills">
-          <span class="stat-pill"><small>收益</small><strong>${scene.baseYield}</strong></span>
-          <span class="stat-pill"><small>${sealLabel}</small><strong>${formatPercent(scene.critRate)}</strong></span>
-          <span class="stat-pill"><small>${catcher ? '人赃并获' : '暴击'}</small><strong>${formatMultiplier(scene.critMult)}</strong></span>
-          <span class="stat-pill"><small>${cycleLabel}</small><strong>${scene.roundTime.toFixed(2)}s</strong></span>
-        </div>
-        <div class="card-foot">
-          <button class="card-btn ${selected ? 'is-current' : ''} ${unlocked ? '' : 'is-locked'}" type="button">${buttonLabel}</button>
+          <div class="card-foot">
+            <button class="card-btn ${selected ? 'is-current' : ''} ${unlocked ? '' : 'is-locked'}" type="button">${buttonLabel}</button>
+          </div>
         </div>
       </article>`;
     }).join('');
@@ -1516,7 +1498,6 @@ export class AppUI {
           <span class="card-icon">${icon(role.glyph)}</span>
           <div class="card-title">
             <div class="title-line"><h3>${role.name}</h3></div>
-            <p class="card-desc">${role.description}</p>
           </div>
         </div>
         <div class="bonus-pills">${pills}</div>
@@ -1542,9 +1523,9 @@ export class AppUI {
         const trait = TRAITS.find((item) => item.id === id);
         return `<span class="trait-pill" title="${trait.desc}">${trait.name}</span>`;
       }).join('')
-      : '<span class="empty-note">吃外卖有概率悟出特殊属性</span>';
+      : '<span class="empty-note">吃外卖悟属性</span>';
     const items = data.backpack.length === 0
-      ? '<div class="empty-note">背包是空的,撤离后外卖会存进这里。</div>'
+      ? '<div class="empty-note">背包空着,撤离后外卖存这里。</div>'
       : data.backpack.map((item) => {
         const edible = isItemEdible(item);
         const price = getSaleValue(item, mods);
@@ -1557,8 +1538,8 @@ export class AppUI {
             <span class="fresh-bar"><i style="width:${Math.round(item.freshness * 100)}%"></i></span>
           </div>
           <div class="loot-info">
-            <span>卖出 <strong>${formatExact(price)}</strong> 金币</span>
-            <span>食用 <strong>+${nutrition}</strong> 饱食、${attrName} <strong>+${gain}</strong></span>
+            <span>卖 <strong>${formatExact(price)}</strong></span>
+            <span>吃 <strong>+${nutrition}</strong>饱食 · ${attrName}+${gain}</span>
           </div>
           <div class="loot-actions">
             <button class="card-btn" type="button" data-sell="${item.id}">卖出</button>
@@ -1570,13 +1551,11 @@ export class AppUI {
       <section class="backpack-status">
         <div class="status-head"><strong>饱食度</strong><span>${Math.round(data.satiation)} / ${mods.maxSatiation}</span></div>
         <div class="satiation-track"><i style="width:${satiationPct}%"></i></div>
-        <p class="status-note">每次出手耗饱食,行动中不能吃。</p>
         <div class="attr-list">${attrs}</div>
         <div class="trait-list">${traits}</div>
       </section>
       <section class="risk-status">
-        <div class="status-head"><strong>转售风险</strong><span>累计转售 ${data.stats.resales} 次</span></div>
-        <p class="status-note">卖出被发现 ${formatPercent(detect, 0)} · 彻查 ${formatPercent(inspection, 0)},没收背包并扣金币。</p>
+        <div class="status-head"><strong>转售风险</strong><span>被发现 ${formatPercent(detect, 0)} · 彻查 ${formatPercent(inspection, 0)}</span></div>
       </section>
       <div class="card-list">${items}</div>
     </div>`;
@@ -1721,13 +1700,6 @@ export class AppUI {
       if (result.inspection) {
         this.audio.play('caught');
         this.showToast(`彻查 · 没收 ${result.confiscated} 份 · 扣 ${formatExact(result.penalty)}`, 'warn');
-        this.pushNotice({
-          channel: '群聊消息',
-          title: '彻查',
-          summary: `没收 ${result.confiscated} 份 · 扣 ${formatExact(result.penalty)} 金币`,
-          detail: `累计转售 ${this.state.data.stats.resales} 次后被盯上,这次卖出牵出彻查。`,
-          tone: 'danger'
-        });
       } else if (result.detected) {
         this.audio.play('deny');
         this.showToast(`被发现 · 扣 ${formatExact(result.penalty)} 金币`, 'warn');
@@ -1744,15 +1716,10 @@ export class AppUI {
       }
       this.audio.play('event');
       const attrName = ATTRIBUTE_INFO[result.attr]?.name || '胃口';
-      this.showToast(`${result.item.name} · 饱食 +${result.nutrition} · ${attrName} +${result.amount}`, 'good');
+      this.showToast(`${result.item.name} · 饱食+${result.nutrition} · ${attrName}+${result.amount}`, 'good');
       if (result.trait) {
-        this.pushNotice({
-          channel: '现场动静',
-          title: `悟出 ${result.trait.name}`,
-          summary: result.trait.desc,
-          detail: `吃完${result.item.name},悟出了新本事。`,
-          tone: 'good'
-        });
+        this.audio.play('unlock');
+        this.showToast(`悟出 ${result.trait.name}`, 'gold');
       }
     }
     this.refreshAll();
@@ -1805,7 +1772,6 @@ export class AppUI {
     this.lastWallet = this.state.data.wallet;
     this.lastCashLabel = '';
     this.lastCashDisabled = null;
-    this.lastLootText = '';
     this.lastChipWatcher = '';
     this.lastWatcherState = null;
     this.lastLoupeKey = '';
@@ -1825,7 +1791,7 @@ export class AppUI {
     if (report && report.coins > 0) {
       this.showToast(`离线代班 +${formatExact(report.coins)} 金币`, 'gold');
     } else {
-      this.showToast(`已切到${faction.name} · 独立存档`, 'info');
+      this.showToast(`已切到${faction.name}`, 'info');
     }
   }
 
@@ -1842,7 +1808,7 @@ export class AppUI {
       return;
     }
     this.audio.play('event');
-    this.showToast(`顺路买份饭 · 饱食 +${result.restored}`, 'good');
+    this.showToast(`饱食 +${result.restored}`, 'good');
     this.refreshAll();
     this.renderActiveTab();
   }
@@ -1882,7 +1848,13 @@ export class AppUI {
       ? `+${formatExact(summary.net)}`
       : `-${formatExact(-summary.net)}`;
     const cleanLabel = catcher ? '收手奖励' : '撤离奖励';
-    const penaltyLabel = catcher ? '失误扣款' : '被逮没收';
+    const penaltyLabel = catcher ? '失误扣款' : '未撤没收';
+    const catchReasonLabel = {
+      linger: '站太久',
+      spotcheck: '有人折返',
+      slipped: '手滑',
+      alert: '注意满'
+    }[summary.catchReason] || '注意满';
     const bonusLine = summary.cleanBonus > 0
       ? `<div class="summary-line is-bonus"><span>${cleanLabel} (+${formatPercent(summary.cleanBonusRate, 0)})</span><span>+${formatExact(summary.cleanBonus)}</span></div>`
       : '';
@@ -1903,7 +1875,8 @@ export class AppUI {
             : ''
         ].join('')
       : summary.caught
-        ? `<div class="summary-line is-penalty"><span>未撤估值清空</span><span>-${formatExact(summary.gross)}</span></div>`
+        ? `<div class="summary-line is-penalty"><span>被逮原因</span><span>${catchReasonLabel}</span></div>
+           <div class="summary-line is-penalty"><span>未撤没收</span><span>-${formatExact(summary.gross)}</span></div>`
         : `<div class="summary-line"><span>本轮估值</span><span>+${formatExact(summary.gross)}</span></div>`;
     const bonusOut = catcher && summary.caught
       ? `<div class="summary-line is-penalty"><span>${cleanLabel}</span><span>失误满额不发</span></div>`
@@ -1992,7 +1965,6 @@ export class AppUI {
       <div class="modal-card help-card" role="dialog" aria-modal="true" aria-labelledby="helpTitle">
         <button class="modal-close" id="helpCloseBtn" type="button" aria-label="关闭玩法说明">${icon('close')}</button>
         <h2 id="helpTitle">玩法说明 · ${faction.name}</h2>
-        <p class="modal-lead">行动中打开会暂停计时。</p>
         ${this.renderHelpSections(faction.id)}
         <div class="danger-zone">
           <div>
@@ -2008,9 +1980,11 @@ export class AppUI {
           </div>
           <button class="btn btn-danger-ghost" id="resetSaveBtn" type="button">重置存档</button>
         </div>
+        <p class="modal-credit">作者 <a data-author-link target="_blank" rel="noopener noreferrer"></a></p>
       </div>
     </div>`;
     hydrateIcons(this.modalRoot);
+    this.setupAuthors();
 
     const closeBtn = this.modalRoot.querySelector('#helpCloseBtn');
     const backdrop = this.modalRoot.querySelector('[data-modal-backdrop]');

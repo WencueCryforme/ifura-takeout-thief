@@ -16,6 +16,32 @@ const MAX_YAW = THREE.MathUtils.degToRad(40);
 const MAX_PITCH_UP = THREE.MathUtils.degToRad(18);
 const MAX_PITCH_DOWN = THREE.MathUtils.degToRad(24);
 
+let alertTexture = null;
+
+function getAlertTexture() {
+  if (alertTexture) return alertTexture;
+  const canvas = document.createElement('canvas');
+  canvas.width = 128;
+  canvas.height = 128;
+  const ctx = canvas.getContext('2d');
+  ctx.beginPath();
+  ctx.arc(64, 64, 54, 0, Math.PI * 2);
+  ctx.fillStyle = '#ff4d5e';
+  ctx.fill();
+  ctx.lineWidth = 8;
+  ctx.strokeStyle = '#fff5f6';
+  ctx.stroke();
+  ctx.fillStyle = '#ffffff';
+  ctx.font = 'bold 84px Arial, sans-serif';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText('!', 64, 68);
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.colorSpace = THREE.SRGBColorSpace;
+  alertTexture = texture;
+  return texture;
+}
+
 function baseAngles(preset) {
   const [px, py, pz] = preset.position;
   const [tx, ty, tz] = preset.target;
@@ -147,6 +173,19 @@ export class World {
     const watcher = rig.watcher;
     if (watcher) {
       watcher.group.rotation.y = watcher.safeYaw ?? 0;
+      if (!watcher.alertMark) {
+        const mark = new THREE.Sprite(new THREE.SpriteMaterial({
+          map: getAlertTexture(),
+          transparent: true,
+          depthWrite: false,
+          depthTest: false
+        }));
+        mark.position.set(0, 2.06, 0);
+        mark.scale.set(0.36, 0.36, 1);
+        mark.visible = false;
+        watcher.group.add(mark);
+        watcher.alertMark = mark;
+      }
     }
     this.scene.add(rig.group);
     this.rigs.set(sceneId, rig);
@@ -202,6 +241,7 @@ export class World {
     this.watcherState = 'safe';
     this.watcherVisible = false;
     if (rig.watcher) rig.watcher.group.rotation.y = rig.watcher.safeYaw ?? 0;
+    if (rig.watcher && rig.watcher.alertMark) rig.watcher.alertMark.visible = false;
     this.caughtFx = 0;
     this.dangerRatio = 0;
     this.alertActive = false;
@@ -576,6 +616,17 @@ export class World {
     const armL = state === 'safe' ? watcher.restArmL : state === 'warn' ? -0.12 : 0.08;
     watcher.armR.rotation.x += (armR - watcher.armR.rotation.x) * damp;
     watcher.armL.rotation.x += (armL - watcher.armL.rotation.x) * damp;
+    const mark = watcher.alertMark;
+    if (mark) {
+      const on = state === 'look';
+      mark.visible = on;
+      if (on) {
+        const pulse = 1 + Math.sin(this.time * 7) * 0.12;
+        mark.scale.set(0.36 * pulse, 0.36 * pulse, 1);
+        mark.position.y = 2.02 + Math.abs(Math.sin(this.time * 3.2)) * 0.06;
+        mark.material.opacity = 0.86 + Math.abs(Math.sin(this.time * 5)) * 0.14;
+      }
+    }
     const cat = rig.cat;
     if (cat) {
       const parts = cat.userData.parts;
