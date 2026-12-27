@@ -2,6 +2,7 @@
 import * as THREE from 'three';
 import {
   addBox,
+  addCylinder,
   addDirectional,
   addHemisphere,
   addPoint,
@@ -10,7 +11,9 @@ import {
 } from '../kit.js';
 import {
   makeCrate,
+  makeNoticeBoard,
   makeScooter,
+  makeTrashBin,
   makeTree
 } from '../props.js';
 import { FP_CAMERA, makePickupShelf, makeWatcher } from '../fpProps.js';
@@ -34,7 +37,7 @@ export function buildMarket() {
   }
   for (let i = 0; i < 6; i += 1) {
     for (let j = 0; j < 4; j += 1) {
-      addBox(group, 0.035, 0.42, 0.035, brickLine, -4.8 + i * 1.92 + (j % 2) * 0.5, 0.4 + j * 0.86, -1.94, {
+      addBox(group, 0.035, 0.42, 0.035, brickLine, -4.8 + i * 1.92 + (j % 2) * 0.5, 0.4 + j * 0.86, -1.934, {
         castShadow: false,
         receiveShadow: false
       });
@@ -75,7 +78,7 @@ export function buildMarket() {
 
   /* 食堂取餐窗口与餐盘回收台 */
   addBox(group, 1.18, 0.82, 0.44, standard('#c9bca8', { roughness: 0.85 }), 1.84, 0.41, -0.22);
-  addBox(group, 1.28, 0.07, 0.52, standard('#e6e0d4', { roughness: 0.7 }), 1.84, 0.87, -0.22);
+  addBox(group, 1.24, 0.07, 0.52, standard('#e6e0d4', { roughness: 0.7 }), 1.86, 0.87, -0.22);
   const stallSign = makeSign('取餐窗口 2', {
     width: 0.66,
     height: 0.24,
@@ -141,9 +144,37 @@ export function buildMarket() {
   group.add(crateB);
 
   const tree = makeTree({ leaf: '#538760', leaf2: '#6ea477', trunk: '#6e4e38', seed: 21 });
-  tree.position.set(-3.3, 0, -1.1);
+  tree.position.set(-3.55, 0, 0.4);
   tree.scale.setScalar(0.68);
   group.add(tree);
+
+  /* 遮阳棚下吊挂三块档口菜单牌与墙角公告栏、垃圾桶 */
+  const menuColors = ['#d98a5b', '#c96b5a', '#6b8f7a'];
+  const menuBack = standard('#2d2422', { roughness: 0.82 });
+  const rodMat = standard('#4a3a30', { roughness: 0.7 });
+  menuColors.forEach((color, index) => {
+    const mx = 0.5 + index * 0.52;
+    const my = 2.74;
+    const mz = 0.55;
+    addCylinder(group, 0.01, 0.01, 0.56, rodMat, mx - 0.12, 2.58, mz, { segments: 6, castShadow: false });
+    addCylinder(group, 0.01, 0.01, 0.56, rodMat, mx + 0.12, 2.58, mz, { segments: 6, castShadow: false });
+    addBox(group, 0.42, 0.3, 0.035, menuBack, mx, my, mz);
+    addBox(group, 0.34, 0.2, 0.012, standard(color, { roughness: 0.86 }), mx, my + 0.01, mz + 0.024);
+    addBox(group, 0.2, 0.03, 0.01, standard('#fff3dd', { roughness: 0.86 }), mx - 0.03, my + 0.03, mz + 0.034, {
+      castShadow: false
+    });
+    addBox(group, 0.26, 0.02, 0.01, standard('#fff3dd', { roughness: 0.86 }), mx, my - 0.03, mz + 0.034, {
+      castShadow: false
+    });
+  });
+  const noticeBoard = makeNoticeBoard({ frame: '#9a8f7c', board: '#f2ead8', trim: '#d97b5a', accent: '#6b8f7a', seed: 11 });
+  noticeBoard.position.set(-2.45, 0, -0.95);
+  noticeBoard.rotation.y = 0.42;
+  group.add(noticeBoard);
+  const bin = makeTrashBin({ body: '#c4c2b8', lid: '#6b8f7a', accent: '#d97b5a' });
+  bin.position.set(1.38, 0, -1.35);
+  bin.rotation.y = -0.32;
+  group.add(bin);
 
   addHemisphere(group, '#ffffff', '#c9c2b4', 1.08);
   addDirectional(group, '#fff6e2', 2.15, [4.5, 9, 6.5], { bounds: 9 });

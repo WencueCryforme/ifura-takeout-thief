@@ -1,4 +1,4 @@
-/* 场景道具: 外卖架、夜猫搭档、街灯、单车、摊位、雨棚与霓虹小物 */
+/* 场景道具: 外卖架、流浪猫、街灯、单车、摊位、分类垃圾桶、公告栏与校园小物 */
 import * as THREE from 'three';
 import {
   addBox,
@@ -31,16 +31,31 @@ export function makeCup(color = '#f4eee2', lid = '#c7493a') {
 export function makeTakeoutBag(color = '#f4c55d', accent = '#fff2d2') {
   const group = new THREE.Group();
   const bagMat = standard(color, { roughness: 0.9 });
+  const sideMat = standard(shade(color, -0.16), { roughness: 0.88 });
+  const foldMat = standard(shade(color, 0.1), { roughness: 0.86 });
+  const accentMat = standard(accent, { roughness: 0.82 });
+  /* 袋身、底部折痕与顶部折口 */
   addBox(group, 0.38, 0.44, 0.3, bagMat, 0, 0.22, 0);
-  addBox(group, 0.405, 0.075, 0.33, standard(shade(color, 0.24), { roughness: 0.88 }), 0, 0.47, 0);
-  addBox(group, 0.39, 0.05, 0.32, standard(accent, { roughness: 0.82 }), 0, 0.36, 0);
-  addBox(group, 0.05, 0.44, 0.32, standard(shade(color, -0.18), { roughness: 0.86 }), -0.165, 0.22, 0, {
+  addBox(group, 0.35, 0.026, 0.27, sideMat, 0, 0.008, 0);
+  addBox(group, 0.405, 0.066, 0.33, foldMat, 0, 0.472, 0);
+  addBox(group, 0.39, 0.05, 0.32, accentMat, 0, 0.36, 0);
+  /* 两侧风琴褶各凸出袋身约 9mm; 底部折痕线与正面小标贴避开贴纸平面 */
+  for (const x of [-0.194, 0.194]) {
+    addBox(group, 0.016, 0.4, 0.22, sideMat, x, 0.22, 0, { castShadow: false });
+  }
+  addBox(group, 0.3, 0.016, 0.014, sideMat, 0, 0.044, 0.153, { castShadow: false });
+  addBox(group, 0.082, 0.082, 0.012, accentMat, -0.118, 0.1, 0.153, { castShadow: false });
+  /* 小票斜插在袋口 */
+  addBox(group, 0.058, 0.082, 0.008, standard('#fbf7ec', { roughness: 0.92 }), -0.128, 0.522, 0.04, {
+    rz: 0.16,
     castShadow: false
   });
-  const handleMat = standard(shade(color, -0.46), { roughness: 0.55 });
+  /* 提手半环末端嵌入袋口折边, 前后略微张开 */
+  const handleMat = standard(shade(color, -0.42), { roughness: 0.58 });
   for (const z of [-0.1, 0.1]) {
-    const handle = new THREE.Mesh(new THREE.TorusGeometry(0.095, 0.014, 6, 16, Math.PI), handleMat);
-    handle.position.set(0, 0.525, z);
+    const handle = new THREE.Mesh(new THREE.TorusGeometry(0.09, 0.013, 6, 16, Math.PI), handleMat);
+    handle.position.set(0, 0.49, z);
+    handle.rotation.x = z < 0 ? -0.14 : 0.14;
     handle.castShadow = true;
     group.add(handle);
   }
@@ -450,7 +465,7 @@ export function makeStall({
     const stripeMat = standard(i % 2 === 0 ? colorA : colorB, { roughness: 0.86 });
     addBox(
       group,
-      stripeWidth + 0.01,
+      stripeWidth,
       0.06,
       1.85,
       stripeMat,
@@ -521,8 +536,9 @@ export function makeCrate({ size = 0.72, color = '#6b4a32', slat = '#926a44' } =
   for (const y of [size * 0.18, size * 0.68]) {
     addBox(group, size + 0.025, 0.075, size + 0.025, slatMat, 0, y, 0);
   }
+  /* 竖板高出箱体 15mm, 避免顶面与箱体顶面共面闪烁 */
   for (const x of [-size * 0.4, size * 0.4]) {
-    addBox(group, 0.07, size * 0.86, size + 0.045, slatMat, x, size * 0.43, 0);
+    addBox(group, 0.07, size * 0.86 + 0.015, size + 0.045, slatMat, x, size * 0.43 + 0.0075, 0);
   }
   return group;
 }
@@ -701,5 +717,124 @@ export function makeBollard({ color = '#f5c56b', pole = '#1b2033', height = 0.8 
     receiveShadow: false
   });
   addGlow(group, color, 1.0, 0, height - 0.02, 0, 0.5);
+  return group;
+}
+
+export function makeTrashBin({ body = '#b9c0bd', lid = '#4f7a68', accent = '#d9a13b', label = '#f3f0e8' } = {}) {
+  const group = new THREE.Group();
+  const bodyMat = standard(body, { roughness: 0.72, metalness: 0.1 });
+  const lidMat = standard(lid, { roughness: 0.68 });
+  const darkMat = standard('#4a4f55', { roughness: 0.8 });
+  const labelMat = standard(label, { roughness: 0.85 });
+  /* 双桶分类: 左右两只并排, 桶口与顶盖尺寸各自错开避免共面 */
+  for (const x of [-0.19, 0.19]) {
+    addBox(group, 0.34, 0.72, 0.42, bodyMat, x, 0.39, 0);
+    addBox(group, 0.36, 0.05, 0.44, darkMat, x, 0.045, 0, { castShadow: false });
+    addBox(group, 0.352, 0.075, 0.43, lidMat, x, 0.765, 0);
+    addBox(group, 0.28, 0.22, 0.014, labelMat, x, 0.5, 0.212, { castShadow: false });
+    addBox(group, 0.25, 0.045, 0.024, standard(x < 0 ? lid : accent, { roughness: 0.8 }), x, 0.585, 0.213, {
+      castShadow: false
+    });
+    addBox(group, 0.09, 0.09, 0.01, standard(x < 0 ? accent : lid, { roughness: 0.8 }), x, 0.47, 0.222, {
+      castShadow: false
+    });
+    addBox(group, 0.24, 0.02, 0.3, darkMat, x, 0.806, 0, { castShadow: false });
+  }
+  return group;
+}
+
+export function makeNoticeBoard({
+  frame = '#9a8f7c',
+  board = '#f1ead8',
+  trim = '#4f7d6a',
+  posters = ['#f6d28a', '#f2b8a0', '#b8d8e8', '#f7f2e6'],
+  accent = '#e0a13c',
+  seed = 3
+} = {}) {
+  const group = new THREE.Group();
+  const frameMat = standard(frame, { roughness: 0.66, metalness: 0.32 });
+  const boardMat = standard(board, { roughness: 0.9 });
+  const rng = createRng(seed);
+  const width = 1.5;
+  const height = 1.05;
+  const halfW = width / 2;
+  const centerY = 1.36;
+  /* 双腿立柱、顶部横梁与小雨檐 */
+  for (const x of [-halfW + 0.06, halfW - 0.06]) {
+    addBox(group, 0.07, 2.02, 0.07, frameMat, x, 1.01, 0);
+  }
+  addBox(group, width + 0.1, 0.08, 0.12, frameMat, 0, 1.94, 0);
+  addBox(group, width + 0.16, 0.05, 0.3, standard(shade(frame, -0.12), { roughness: 0.7 }), 0, 2.0, 0.05, {
+    rx: 0.12
+  });
+  /* 背板与四边框 */
+  addBox(group, width, height, 0.06, boardMat, 0, centerY, 0);
+  addBox(group, width + 0.08, 0.06, 0.09, frameMat, 0, centerY + height / 2 + 0.01, 0.006);
+  addBox(group, width + 0.08, 0.06, 0.09, frameMat, 0, centerY - height / 2 - 0.01, 0.006);
+  for (const x of [-halfW - 0.03, halfW + 0.03]) {
+    addBox(group, 0.06, height + 0.02, 0.074, frameMat, x, centerY, 0.004);
+  }
+  /* 版面上四张不重叠的招贴, 厚度与凸出层级各自错开 */
+  const sheets = [
+    { x: -0.34, y: 1.56, w: 0.46, h: 0.34, t: 0.016 },
+    { x: 0.22, y: 1.58, w: 0.4, h: 0.3, t: 0.019 },
+    { x: -0.28, y: 1.08, w: 0.52, h: 0.4, t: 0.022 },
+    { x: 0.3, y: 1.14, w: 0.42, h: 0.44, t: 0.025 }
+  ];
+  sheets.forEach((sheet, index) => {
+    const color = posters[index % posters.length];
+    const back = 0.027;
+    const front = back + sheet.t;
+    addBox(group, sheet.w, sheet.h, sheet.t, standard(color, { roughness: 0.88 }), sheet.x, sheet.y, back + sheet.t / 2, {
+      castShadow: false
+    });
+    /* 顶部色条、左侧配图色块与三条假字行, 依次比纸面凸出 9mm / 6mm / 3mm */
+    const bandH = Math.min(0.075, sheet.h * 0.2);
+    addBox(
+      group,
+      sheet.w - 0.07,
+      bandH,
+      0.012,
+      standard(index % 2 === 0 ? trim : accent, { roughness: 0.82 }),
+      sheet.x,
+      sheet.y + sheet.h / 2 - bandH / 2 - 0.028,
+      front + 0.003,
+      { castShadow: false }
+    );
+    const blockW = sheet.w * 0.34;
+    const blockH = sheet.h - bandH - 0.075;
+    addBox(
+      group,
+      blockW,
+      blockH,
+      0.01,
+      standard(shade(color, -0.16), { roughness: 0.86 }),
+      sheet.x - sheet.w / 2 + blockW / 2 + 0.035,
+      sheet.y - sheet.h / 2 + blockH / 2 + 0.035,
+      front + 0.001,
+      { castShadow: false }
+    );
+    for (let line = 0; line < 3; line += 1) {
+      const lineW = sheet.w * (0.28 + rng() * 0.16);
+      addBox(
+        group,
+        lineW,
+        0.014,
+        0.006,
+        standard('#6a6257', { roughness: 0.85 }),
+        sheet.x + sheet.w / 2 - lineW / 2 - 0.035,
+        sheet.y + sheet.h * 0.08 - line * 0.04,
+        front,
+        { castShadow: false }
+      );
+    }
+    for (const px of [-sheet.w / 2 + 0.035, sheet.w / 2 - 0.035]) {
+      addSphere(group, 0.014, standard('#c8544a', { roughness: 0.5 }), sheet.x + px, sheet.y + sheet.h / 2 - 0.032, front + 0.004, {
+        ws: 8,
+        hs: 6,
+        castShadow: false
+      });
+    }
+  });
   return group;
 }

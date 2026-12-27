@@ -13,6 +13,8 @@ import {
   makeAframe,
   makeBicycle,
   makeCrate,
+  makeNoticeBoard,
+  makeTrashBin,
   makeVendingMachine
 } from '../props.js';
 import { FP_CAMERA, makePickupShelf, makeWatcher } from '../fpProps.js';
@@ -31,7 +33,7 @@ export function buildOffice() {
   for (const x of [-3.6, -2.2, -0.8, 0.8, 2.2, 3.6]) {
     addBox(group, 0.07, 5.2, 0.08, frameMat, x, 2.7, -1.9);
   }
-  addBox(group, 12, 0.08, 0.1, frameMat, 0, 2.45, -1.9);
+  addBox(group, 11.96, 0.08, 0.1, frameMat, 0, 2.45, -1.9);
   for (const x of [-4.2, -2.9, -1.6]) {
     addBox(group, 1.1, 1.9, 0.05, standard('#dae4e9', { roughness: 0.9 }), x, 3.55, -1.9, {
       castShadow: false,
@@ -49,7 +51,7 @@ export function buildOffice() {
     glowOpacity: 0.04,
     radius: 0.18
   });
-  officeSign.position.set(0.2, 2.9, -1.86);
+  officeSign.position.set(0.2, 2.9, -1.8);
   group.add(officeSign);
 
   const shelf = makePickupShelf({
@@ -138,6 +140,16 @@ export function buildOffice() {
   bike.position.set(-3.15, 0, 1.35);
   bike.rotation.y = -0.22;
   group.add(bike);
+
+  /* 连廊墙面公告栏与角落分类垃圾桶 */
+  const board = makeNoticeBoard({ frame: '#98a5ab', board: '#f1ede2', trim: '#4f9ac4', accent: '#d98a5b', seed: 7 });
+  board.position.set(2.92, 0, -1.32);
+  board.rotation.y = -0.42;
+  group.add(board);
+  const bin = makeTrashBin({ body: '#c2c8c6', lid: '#4f9ac4', accent: '#d98a5b' });
+  bin.position.set(-1.58, 0, -0.78);
+  bin.rotation.y = 0.34;
+  group.add(bin);
 
   addHemisphere(group, '#ffffff', '#c3c8c5', 1.05);
   addDirectional(group, '#fff8ea', 2.15, [4, 9.5, 6.5], { bounds: 9 });

@@ -4,13 +4,15 @@ import {
   addBox,
   addCylinder,
   addDirectional,
+  addGlow,
   addHemisphere,
   addPoint,
   addSphere,
+  glowMat,
   makeSign,
   standard
 } from '../kit.js';
-import { makeBollard, makeScooter } from '../props.js';
+import { makeBollard, makeScooter, makeTrashBin, makeTree } from '../props.js';
 import { FP_CAMERA, makePickupShelf, makeWatcher } from '../fpProps.js';
 
 export function buildLuxury() {
@@ -114,6 +116,24 @@ export function buildLuxury() {
       sy: 1.05
     });
   }
+
+  /* 门柱顶灯、墙外树冠与门边分类垃圾桶 */
+  const lampMat = glowMat('#ffe9bf');
+  const capMat = standard('#6e6a60', { roughness: 0.55, metalness: 0.35 });
+  for (const x of [-4.2, -2.1, 0, 2.1, 4.2]) {
+    addCylinder(group, 0.085, 0.105, 0.2, lampMat, x, 4.0, -1.9, { segments: 12, castShadow: false });
+    addCylinder(group, 0.135, 0.135, 0.045, capMat, x, 4.12, -1.9, { segments: 14 });
+    addCylinder(group, 0.15, 0.15, 0.05, capMat, x, 3.82, -1.9, { segments: 14 });
+    addGlow(group, '#ffe3a3', 1.15, x, 4.0, -1.82, 0.34);
+  }
+  const wallTree = makeTree({ leaf: '#4f8a66', leaf2: '#6ba27d', trunk: '#5a4032', seed: 17 });
+  wallTree.position.set(2.95, 0, -4.1);
+  wallTree.scale.setScalar(1.45);
+  group.add(wallTree);
+  const bin = makeTrashBin({ body: '#c6c2b6', lid: '#6b8f7a', accent: '#d9a13b' });
+  bin.position.set(-1.72, 0, -0.82);
+  bin.rotation.y = 0.3;
+  group.add(bin);
 
   addHemisphere(group, '#ffffff', '#c6c3b9', 1.08);
   addDirectional(group, '#fff6e2', 2.15, [4, 9.5, 6.5], { bounds: 9 });

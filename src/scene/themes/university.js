@@ -2,6 +2,7 @@
 import * as THREE from 'three';
 import {
   addBox,
+  addCylinder,
   addDirectional,
   addGlow,
   addHemisphere,
@@ -13,6 +14,7 @@ import {
   makeBicycle,
   makeCat,
   makeCrate,
+  makeTrashBin,
   makeTree,
   makeVendingMachine
 } from '../props.js';
@@ -126,6 +128,26 @@ export function buildUniversity() {
   bike.position.set(-3.0, 0, 1.0);
   bike.rotation.y = 0.34;
   group.add(bike);
+
+  /* 宿舍楼外墙空调机位、落水管与墙角分类垃圾桶 */
+  const acBodyMat = standard('#e4e2dc', { roughness: 0.62, metalness: 0.12 });
+  const acDarkMat = standard('#6f7680', { roughness: 0.55, metalness: 0.3 });
+  for (const [ax, ay] of [[-2.3, 0.84], [2.32, 0.84], [-2.3, 2.14], [2.32, 2.14], [-2.3, 3.46]]) {
+    addBox(group, 0.56, 0.36, 0.24, acBodyMat, ax, ay, -1.74);
+    addBox(group, 0.5, 0.04, 0.29, acDarkMat, ax, ay - 0.19, -1.775);
+    for (let i = 0; i < 3; i += 1) {
+      addBox(group, 0.36, 0.022, 0.02, acDarkMat, ax, ay + 0.1 - i * 0.1, -1.615, { castShadow: false });
+    }
+  }
+  const pipeMat = standard('#cfd2cf', { roughness: 0.5, metalness: 0.25 });
+  addCylinder(group, 0.05, 0.05, 5.4, pipeMat, -2.72, 2.7, -1.8, { segments: 10 });
+  for (const py of [0.6, 2.0, 3.4, 4.8]) {
+    addBox(group, 0.15, 0.055, 0.12, standard('#9aa0a2', { roughness: 0.6 }), -2.72, py, -1.81);
+  }
+  const bin = makeTrashBin({ body: '#bcc3be', lid: '#4f7a68', accent: '#e0a13c' });
+  bin.position.set(1.46, 0, -1.32);
+  bin.rotation.y = -0.32;
+  group.add(bin);
 
   addHemisphere(group, '#ffffff', '#c6c3b8', 1.08);
   addDirectional(group, '#fff6e4', 2.1, [4.5, 9, 6.5], { bounds: 9 });
