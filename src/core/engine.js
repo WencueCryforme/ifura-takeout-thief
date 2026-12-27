@@ -291,6 +291,7 @@ export class GameEngine extends EventTarget {
       loot: [],
       alert: 0,
       maxAlert: mods.maxAlert,
+      autoMistakesLeft: faction === 'catcher' && auto ? Math.max(0, mods.maxAlert - 1) : null,
       caught: false,
       catchReason: null,
       risk: 0,
@@ -569,7 +570,7 @@ export class GameEngine extends EventTarget {
     }
   }
 
-  /* 值守补贴: 放走正常取餐算在岗值守,计入本轮收入并消耗饱食度 */
+  /* 放行补贴: 放走正常取餐计入本轮收入并消耗饱食度 */
   accrueQuietStipend() {
     const shift = this.shift;
     if (!shift || shift.faction !== 'catcher') return 0;
@@ -688,6 +689,9 @@ export class GameEngine extends EventTarget {
     shift.combo = 0;
     shift.attemptsDone += 1;
     shift.misses += 1;
+    if (shift.autoMistakesLeft !== null && source === 'auto') {
+      shift.autoMistakesLeft = Math.max(0, shift.autoMistakesLeft - 1);
+    }
     const alertDelta = 1;
     shift.alert = Math.min(shift.maxAlert, shift.alert + alertDelta);
     if (shift.faction === 'thief' && shift.alert >= shift.maxAlert && !shift.catchReason) {
@@ -751,7 +755,7 @@ export class GameEngine extends EventTarget {
     if (
       this.isAutoControlling()
       && shift.faction === 'catcher'
-      && shift.alert >= shift.maxAlert - 1
+      && shift.autoMistakesLeft === 0
     ) {
       this.round = null;
       this.finishShift();
@@ -760,7 +764,7 @@ export class GameEngine extends EventTarget {
     this.beginRound();
   }
 
-  /* 撤离 / 收手: 偷手安全撤离把外卖带回; 抓手值守与抓获所得照常结算,收手另有奖励 */
+  /* 撤离 / 收手: 偷手安全撤离把外卖带回; 抓手放行与抓获所得照常结算,收手另有奖励 */
   extract() {
     if (!this.shift) return false;
     if (this.phase !== PHASES.READY && this.phase !== PHASES.STARTING) return false;
@@ -808,6 +812,8 @@ export class GameEngine extends EventTarget {
     const stamp = faction === 'catcher'
       ? outcome === 'clean' ? '顺利收手' : '失误满额收手'
       : outcome === 'clean' ? '美美撤离' : '被逮个正着';
+    const exhausted = !this.state.canStartAction();
+    if (exhausted) shift.caught = false;
     const wasAuto = Boolean(this.isAutoShift);
     this.ai.record({
       faction,
@@ -862,7 +868,8 @@ export class GameEngine extends EventTarget {
       sceneName: scene.name,
       roleName: shift.mods.role.name,
       cleanBonusRate: scene.cleanBonus,
-      catchPenaltyRate: scene.catchPenalty
+      catchPenaltyRate: scene.catchPenalty,
+      satiationExhausted: exhausted
     };
     this.round = null;
     this.shift = null;

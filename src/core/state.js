@@ -80,16 +80,21 @@ export function createDefaultState(now = Date.now(), faction = DEFAULT_FACTION) 
 
 function sanitizeBackpack(raw) {
   if (!Array.isArray(raw)) return [];
+  const seen = new Set();
   return raw.slice(0, DESIGN.MAX_BACKPACK).map((item) => {
     const kind = LOOT_MAP[item?.kindId] || rollLootKind(() => 0, 'university');
+    const baseId = toSafeInt(String(item?.id ?? '').replace(/^loot-/, ''), nextLootId++);
+    let idNumber = baseId;
+    while (seen.has(idNumber)) idNumber += 1;
+    seen.add(idNumber);
     return {
-      id: `loot-${toSafeInt(item?.id, nextLootId++)}`,
+      id: `loot-${idNumber}`,
       kindId: kind.id,
       name: typeof item?.name === 'string' && item.name ? item.name : kind.name,
       value: Math.max(1, toSafeInt(item?.value, kind.value)),
       nutrition: Math.max(1, toSafeInt(item?.nutrition, kind.nutrition)),
       attr: ATTRIBUTE_INFO[item?.attr] ? item.attr : kind.attr,
-      freshness: clamp(Number(item?.freshness), 0, 1),
+      freshness: clamp(toSafeNumber(item?.freshness, 1), 0, 1),
       seal: Boolean(item?.seal)
     };
   });
@@ -138,7 +143,8 @@ export function sanitizeState(raw, now = Date.now(), faction = DEFAULT_FACTION) 
 
   clean.soundOn = typeof raw.soundOn === 'boolean' ? raw.soundOn : DESIGN.SOUND_DEFAULT;
   clean.themeMode = raw.themeMode === 'dark' ? 'dark' : 'light';
-  clean.lastSeenAt = toSafeNumber(raw.lastSeenAt, now) || now;
+  const seenAt = toSafeNumber(raw.lastSeenAt, now);
+  clean.lastSeenAt = seenAt > now ? now : seenAt || now;
   clean.autoEnabled = Boolean(raw.autoEnabled) && clean.upgrades.auto >= 1;
 
   const mods = getModifiers(clean);
@@ -241,6 +247,24 @@ export class GameState {
     }
   }
 
+  /* 偏好写入同步到当前阵营存档的偏好字段,不覆盖玩法数据 */
+  syncPreferenceToFactionSave() {
+    if (!this.storage) return;
+    try {
+      const text = this.storage.getItem(this.storageKey());
+      if (!text) return;
+      const raw = JSON.parse(text);
+      if (!raw || typeof raw !== 'object') return;
+      raw.themeMode = this.meta.themeMode;
+      raw.soundOn = this.meta.soundOn;
+      const nextText = JSON.stringify(raw);
+      this.storage.setItem(this.storageKey(), nextText);
+      this.lastSavedText = nextText;
+    } catch {
+      /* 存档不可用时仅保留元信息偏好 */
+    }
+  }
+
   storageKey(faction = this.meta.faction) {
     return DESIGN.FACTION_STORAGE_KEYS[faction] || DESIGN.FACTION_STORAGE_KEYS[DEFAULT_FACTION];
   }
@@ -263,6 +287,7 @@ export class GameState {
       this.lastSavedText = text;
       this.data = sanitizeState(raw, now, faction);
       this.applyMetaToData();
+      this.data.lastSeenAt = now;
       if (this.data.autoEnabled && isAutoUnlocked(this.data)) {
         const elapsed = Math.floor((now - (Number(raw.lastSeenAt) || now)) / 1000);
         const offlineCoins = calcOfflineCoins(getModifiers(this.data), elapsed);
@@ -276,10 +301,12 @@ export class GameState {
             capped: elapsed > DESIGN.OFFLINE_CAP_SECONDS,
             coins: offlineCoins
           };
+          this.data.lastSeenAt = now;
           this.save();
           return;
         }
       }
+      this.save();
     } else {
       this.data = createDefaultState(now, faction);
       this.applyMetaToData();
@@ -290,40 +317,78 @@ export class GameState {
 
   /* 检测浏览器控制台或外部标签页对当前阵营存档的直接修改,避免被旧内存覆盖 */
   syncExternal() {
+    const result = this.syncExternalWithMeta();
+    return result.dataChanged || result.metaChanged;
+  }
+
+  syncExternalWithMeta(options = {}) {
+    const allowGameplay = options.allowGameplay !== false;
     let text = null;
     try {
       text = this.storage?.getItem(this.storageKey()) ?? null;
     } catch {
       this.saveAvailable = false;
-      return false;
+      return { dataChanged: false, metaChanged: false };
     }
-    if (text === null || text === this.lastSavedText) return false;
+    let metaChanged = false;
+    try {
+      const metaText = this.storage?.getItem(DESIGN.META_STORAGE_KEY);
+      if (metaText && metaText !== this.lastMetaText) {
+        const rawMeta = JSON.parse(metaText);
+        if (rawMeta && typeof rawMeta === 'object') {
+          const soundOn = typeof rawMeta.soundOn === 'boolean' ? rawMeta.soundOn : DESIGN.SOUND_DEFAULT;
+          const themeMode = rawMeta.themeMode === 'dark' ? 'dark' : 'light';
+          if (soundOn !== this.meta.soundOn || themeMode !== this.meta.themeMode) {
+            metaChanged = true;
+          }
+          this.meta.soundOn = soundOn;
+          this.meta.themeMode = themeMode;
+          this.lastMetaText = metaText;
+          this.applyMetaToData();
+        }
+      }
+    } catch {
+      /* 元信息损坏时沿用内存偏好 */
+    }
+    if (text === null) {
+      if (this.lastSavedText === null) return { dataChanged: false, metaChanged };
+      if (allowGameplay) {
+        this.data = createDefaultState(Date.now(), this.meta.faction);
+        this.applyMetaToData();
+        this.lastSavedText = null;
+        this.save();
+      }
+      return { dataChanged: allowGameplay, metaChanged };
+    }
+    if (text === this.lastSavedText) return { dataChanged: false, metaChanged };
     let raw = null;
     try {
       raw = JSON.parse(text);
     } catch {
-      return false;
+      return { dataChanged: false, metaChanged };
     }
-    if (!raw || typeof raw !== 'object') return false;
-    this.data = sanitizeState(raw, Date.now(), this.meta.faction);
-    this.applyMetaToData();
-    this.lastSavedText = text;
-    return true;
+    if (!raw || typeof raw !== 'object') return { dataChanged: false, metaChanged };
+    if (allowGameplay) {
+      this.data = sanitizeState(raw, Date.now(), this.meta.faction);
+      this.applyMetaToData();
+      this.lastSavedText = text;
+    }
+    return { dataChanged: allowGameplay, metaChanged };
   }
 
   save() {
-    this.syncExternal();
+    this.syncExternalWithMeta({ allowGameplay: false });
     this.applyMetaToData();
     this.data.lastSeenAt = Date.now();
     try {
-      const text = JSON.stringify(this.data);
-      this.storage?.setItem(this.storageKey(), text);
-      this.lastSavedText = text;
       const metaText = JSON.stringify(this.meta);
       if (metaText !== this.lastMetaText) {
         this.storage?.setItem(DESIGN.META_STORAGE_KEY, metaText);
         this.lastMetaText = metaText;
       }
+      const text = JSON.stringify(this.data);
+      this.storage?.setItem(this.storageKey(), text);
+      this.lastSavedText = text;
       this.saveAvailable = true;
     } catch {
       this.saveAvailable = false;
@@ -402,7 +467,8 @@ export class GameState {
   setSoundOn(enabled) {
     this.meta.soundOn = Boolean(enabled);
     this.data.soundOn = this.meta.soundOn;
-    this.save();
+    this.writeMeta();
+    this.syncPreferenceToFactionSave();
   }
 
   setThemeMode(mode) {
@@ -410,7 +476,9 @@ export class GameState {
     if (this.meta.themeMode === next) return false;
     this.meta.themeMode = next;
     this.data.themeMode = next;
-    this.save();
+    this.lastMetaText = null;
+    this.writeMeta();
+    this.syncPreferenceToFactionSave();
     return true;
   }
 

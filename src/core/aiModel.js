@@ -111,12 +111,14 @@ export function createAiModel() {
   };
   let db = null;
   let ready = false;
+  let pendingClear = false;
+  const pendingRecords = [];
 
   const load = async () => {
     if (ready) return memory;
     db = await openDb();
     const records = await readRecords(db);
-    if (Array.isArray(records)) {
+    if (!pendingClear && Array.isArray(records)) {
       for (const record of records) {
         const target = memory[record?.id];
         if (!target) continue;
@@ -127,6 +129,8 @@ export function createAiModel() {
       }
     }
     ready = true;
+    pendingClear = false;
+    while (pendingRecords.length) writeRecord(db, pendingRecords.shift());
     return memory;
   };
 
@@ -152,7 +156,9 @@ export function createAiModel() {
       );
     }
     target.samples += 1;
-    writeRecord(db, { ...target, weights: [...target.weights] });
+    const snapshot = { ...target, weights: [...target.weights] };
+    if (ready) writeRecord(db, snapshot);
+    else pendingRecords.push(snapshot);
   };
 
   const record = ({ faction, won, features, opponentFeatures = null }) => {
@@ -172,7 +178,11 @@ export function createAiModel() {
   const clear = () => {
     memory.thief = makeRecord('thief');
     memory.catcher = makeRecord('catcher');
-    eraseRecords(db);
+    if (ready) eraseRecords(db);
+    else {
+      pendingClear = true;
+      pendingRecords.length = 0;
+    }
   };
 
   const getState = (faction) => {
