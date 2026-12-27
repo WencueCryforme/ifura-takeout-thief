@@ -27,24 +27,22 @@ function onDragStart(event) {
   event.preventDefault();
 }
 
-/* 无差别阻止默认行为,用于 iOS 手势事件 */
+/* 手势事件: 可滚动与输入容器放行,其余阻止 */
 function onBlockGesture(event) {
+  if (closestMatch(event.target, PASS_SELECTOR)) return;
   event.preventDefault();
 }
 
-/* 触摸按下: 仅多指时阻止,单指放行以免影响点击与指针事件 */
+/* 触摸按下: 容器内放行,舞台多指阻止 */
 function onTouchStart(event) {
   const touches = event.touches;
-  if (touches && touches.length > 1) event.preventDefault();
+  if (touches && touches.length > 1 && !closestMatch(event.target, PASS_SELECTOR)) {
+    event.preventDefault();
+  }
 }
 
-/* 触摸滑动: 多指一律阻止,单指仅在输入控件或可滚动容器内放行 */
+/* 触摸滑动: 容器内放行,舞台多指与单指阻止 */
 function onTouchMove(event) {
-  const touches = event.touches;
-  if (touches && touches.length > 1) {
-    event.preventDefault();
-    return;
-  }
   if (closestMatch(event.target, PASS_SELECTOR)) return;
   event.preventDefault();
 }

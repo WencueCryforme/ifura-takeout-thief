@@ -454,7 +454,7 @@ svg.icon {
 
 .auto-toggle.is-on {
   border-color: rgba(179, 155, 255, 0.4);
-  color: #e2d9ff;
+  color: var(--violet-ink);
   background: rgba(179, 155, 255, 0.1);
 }
 
@@ -509,6 +509,21 @@ svg.icon {
   background:
     radial-gradient(ellipse at 50% 50%, transparent 42%, rgba(255, 48, 68, 0.18) 76%, rgba(255, 48, 68, 0.46) 100%);
   transition: opacity 0.2s linear;
+}
+
+.app.is-critical .danger-overlay {
+  background:
+    radial-gradient(ellipse at 50% 50%, transparent 28%, rgba(255, 48, 68, 0.30) 65%, rgba(214, 25, 44, 0.72) 100%);
+  animation: criticalPulse 0.9s ease-in-out infinite;
+}
+
+.app.is-critical .danger-banner {
+  animation: criticalPulse 0.9s ease-in-out infinite;
+}
+
+@keyframes criticalPulse {
+  0%, 100% { filter: brightness(1); }
+  50% { filter: brightness(1.22); }
 }
 
 /* 外卖贴纸放大栏与提示条 */
@@ -923,7 +938,7 @@ svg.icon {
 }
 
 .watcher-chip.is-warn strong {
-  color: #ffe0a0;
+  color: var(--gold-ink);
 }
 
 .watcher-chip.is-look {
@@ -1660,7 +1675,7 @@ svg.icon {
 }
 
 .effect-next {
-  color: #8ff0c1;
+  color: var(--green-ink);
   font-weight: 600;
 }
 
@@ -2907,7 +2922,7 @@ svg.icon {
 
 .trait-pill {
   background: rgba(179, 155, 255, 0.16);
-  color: #d8ccff;
+  color: var(--violet-ink);
 }
 
 .loot-card {
@@ -3147,5 +3162,3 @@ body,
   opacity: 0.55;
   cursor: default;
 }
-
-

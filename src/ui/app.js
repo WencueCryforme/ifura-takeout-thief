@@ -455,6 +455,11 @@ export class AppUI {
     this.showToast('已载入外部存档', 'info');
   }
 
+  onExternalPreferenceChange() {
+    this.applyThemeMode();
+    this.updateSoundButton();
+  }
+
   applyThemeMode() {
     const mode = this.state.data.themeMode === 'dark' ? 'dark' : 'light';
     document.documentElement.dataset.themeMode = mode;
@@ -556,13 +561,6 @@ export class AppUI {
       this.ensureAudio();
       const point = this.localPoint(event);
       const pick = this.world ? this.world.pickAt(point.x, point.y) : null;
-      if (pick && pick.bagId && this.state.data.faction === 'thief') {
-        this.keyBag = null;
-        this.hoverBag = pick;
-        this.syncFocus();
-        this.tryGrab(pick.bagId, pick.part);
-        return;
-      }
       try {
         canvas.setPointerCapture(event.pointerId);
       } catch {
@@ -597,7 +595,21 @@ export class AppUI {
 
     const endPointer = (event) => {
       if (!this.pointer || this.pointer.id !== event.pointerId) return;
+      const pointer = this.pointer;
       this.pointer = null;
+      if (event.type === 'pointerup' && !this.modalOpen && !this.pauseGameplay && !this.panelOpen
+        && this.mode === 'shifting' && this.state.data.faction === 'thief'
+        && Math.hypot(event.clientX - pointer.startX, event.clientY - pointer.startY) <= DRAG_CANCEL_PX) {
+        const point = this.localPoint(event);
+        const pick = this.world ? this.world.pickAt(point.x, point.y) : null;
+        if (pick && pick.bagId) {
+          this.keyBag = null;
+          this.hoverBag = pick;
+          this.syncFocus();
+          this.tryGrab(pick.bagId, pick.part);
+          return;
+        }
+      }
       if (event.pointerType === 'mouse' && event.type !== 'pointercancel') this.updateHover(event);
       this.updateCursor();
     };
@@ -672,7 +684,20 @@ export class AppUI {
     this.canvas.style.cursor = cursor;
   }
 
+  releasePointerCapture() {
+    if (this.pointer && this.canvas) {
+      try {
+        if (this.canvas.hasPointerCapture(this.pointer.id)) {
+          this.canvas.releasePointerCapture(this.pointer.id);
+        }
+      } catch {
+        /* 指针捕获已释放时无需处理 */
+      }
+    }
+  }
+
   resetPointerState() {
+    this.releasePointerCapture();
     this.pointer = null;
     this.holdBag = null;
     this.hoverBag = null;
@@ -831,6 +856,7 @@ export class AppUI {
     this.holdBag = null;
     this.hoverBag = null;
     this.keyBag = null;
+    this.releasePointerCapture();
     this.pointer = null;
     this.lastLoupeKey = '';
     this.tagLoupe.hidden = true;
@@ -888,7 +914,7 @@ export class AppUI {
 
   onStipend(detail) {
     if (this.mode !== 'shifting') return;
-    this.spawnFloat(`值守 +${formatExact(detail.gain)}`, 'quiet', null);
+    this.spawnFloat(`放行 +${formatExact(detail.gain)}`, 'quiet', null);
     this.updateHud();
     this.updateSatiation();
   }
@@ -990,7 +1016,10 @@ export class AppUI {
       this.externalCheckMs += dt;
       if (this.externalCheckMs >= 800) {
         this.externalCheckMs = 0;
-        if (this.state.syncExternal()) this.onExternalSave();
+        const shifting = this.engine.isShiftActive();
+        const external = this.state.syncExternalWithMeta({ allowGameplay: !shifting });
+        if (external.metaChanged) this.onExternalPreferenceChange();
+        if (external.dataChanged) this.onExternalSave();
       }
 
       if (running && this.mode === 'shifting') {
@@ -1092,7 +1121,9 @@ export class AppUI {
     if (this.world) {
       this.world.setDanger(alertRatio, Boolean(shift && shift.alert > 0 && ready));
     }
-    const level = ready ? clamp(alertRatio * 0.34 + (watched ? 0.04 : 0), 0, 0.46) : 0;
+    const level = critical
+      ? 0.78
+      : ready ? clamp(alertRatio * 0.34 + (watched ? 0.08 : 0), 0, 0.46) : 0;
     const rounded = Math.round(level * 100) / 100;
     if (rounded !== this.lastOverlayLevel) {
       this.lastOverlayLevel = rounded;
@@ -1830,6 +1861,15 @@ export class AppUI {
   /* 弹窗 */
   closeModal() {
     const type = this.modalType;
+    if (this.helpConfirmTimer) {
+      window.clearTimeout(this.helpConfirmTimer);
+      this.helpConfirmTimer = null;
+    }
+    if (this.sellConfirmTimer) {
+      window.clearTimeout(this.sellConfirmTimer);
+      this.sellConfirmTimer = null;
+      this.sellConfirmId = null;
+    }
     this.modalRoot.innerHTML = '';
     this.modalOpen = false;
     this.modalType = null;
@@ -1866,7 +1906,7 @@ export class AppUI {
       ? [
           `<div class="summary-line"><span>工时津贴</span><span>+${formatExact(summary.allowance)}</span></div>`,
           summary.stipend > 0
-            ? `<div class="summary-line"><span>值守补贴</span><span>+${formatExact(summary.stipend)}</span></div>`
+            ? `<div class="summary-line"><span>放行补贴</span><span>+${formatExact(summary.stipend)}</span></div>`
             : '',
           summary.catchEarned > 0
             ? `<div class="summary-line is-bonus"><span>抓获奖励</span><span>+${formatExact(summary.catchEarned)}</span></div>`
@@ -2003,20 +2043,20 @@ export class AppUI {
     }
 
     const resetBtn = this.modalRoot.querySelector('#resetSaveBtn');
-    let confirmTimer = null;
     if (resetBtn) {
       resetBtn.addEventListener('click', () => {
         if (!resetBtn.classList.contains('is-confirming')) {
           resetBtn.classList.add('is-confirming');
           resetBtn.textContent = '再点一次,确认清空';
           this.audio.play('click');
-          confirmTimer = window.setTimeout(() => {
+          this.helpConfirmTimer = window.setTimeout(() => {
             resetBtn.classList.remove('is-confirming');
             resetBtn.textContent = '重置存档';
           }, 3000);
           return;
         }
-        window.clearTimeout(confirmTimer);
+        window.clearTimeout(this.helpConfirmTimer);
+        this.helpConfirmTimer = null;
         this.audio.play('deny');
         this.resetProgress();
       });
@@ -2034,13 +2074,13 @@ export class AppUI {
               <li><strong>看线索</strong><span>对订单、按平台找餐、只拿一份多正常;空手来、不看手机、贴着货架、专挑大袋要留心。</span></li>
               <li><strong>等拿起</strong><span>对方拿起外卖再上前核对,提前拦只会打草惊蛇,不记失误。</span></li>
               <li><strong>核对</strong><span>拦对偷手得抓获奖励;误拦正常取餐或放走偷手,失误 +1。</span></li>
-              <li><strong>收手</strong><span>随时可收手;失误满额被换下,已得收入照常结算,只少收手奖励。</span></li>
+              <li><strong>收手</strong><span>随时可收手;失误满额被迫收手,已得收入照常结算,只少收手奖励。</span></li>
             </ul>
           </section>
           <section class="help-section">
             <h3>${icon('alert')} 现场与风险</h3>
             <ul class="help-list">
-              <li><strong>值守</strong><span>正常取餐自行离开得值守补贴;守满 8 轮自动收手。</span></li>
+              <li><strong>放行</strong><span>正常取餐自行离开得放行补贴;守满 8 轮自动收手。</span></li>
               <li><strong>连抓</strong><span>连续抓到偷手叠加倍率;误拦或放走断连抓。</span></li>
               <li><strong>动静</strong><span>寻物、校卫经过让偷手更谨慎;高峰人流混进更多偷手。</span></li>
               <li><strong>折返</strong><span>有人折返时对方走得更快,看清再拦。</span></li>
@@ -2049,7 +2089,7 @@ export class AppUI {
           <section class="help-section">
             <h3>${icon('spark')} 成长与存档</h3>
             <ul class="help-list">
-              <li><strong>饱食度</strong><span>每次处置或值守耗 ${DESIGN.ACTION_SATIATION_COST} 点;侧栏花 ${DESIGN.CATCHER_MEAL_COST} 金币买饭恢复 ${DESIGN.CATCHER_MEAL_RESTORE} 点,金币不足自动赊账。</span></li>
+              <li><strong>饱食度</strong><span>每次处置或放行耗 ${DESIGN.ACTION_SATIATION_COST} 点;侧栏花 ${DESIGN.CATCHER_MEAL_COST} 金币买饭恢复 ${DESIGN.CATCHER_MEAL_RESTORE} 点,金币不足自动赊账。</span></li>
               <li><strong>强化与身份</strong><span>强化提收益、容差与失误上限;身份加成不挑点位。</span></li>
               <li><strong>自动搭档</strong><span>Lv.1 解锁,自动核对;按空格切回手动。</span></li>
               <li><strong>存档</strong><span>两阵营独立存档;${offline}</span></li>
