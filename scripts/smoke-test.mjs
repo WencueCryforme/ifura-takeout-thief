@@ -1,6 +1,6 @@
 /* 核心逻辑冒烟测试: 用内存存档驱动状态、公式、双阵营点按玩法与存档逻辑 */
 import assert from 'node:assert/strict';
-import { DESIGN } from '../src/config/design.js';
+import { BASE_RULES, DESIGN } from '../src/config/design.js';
 import { DEFAULT_FACTION } from '../src/config/factions.js';
 import { SCENES, SCENE_MAP } from '../src/config/scenes.js';
 import { ROLES, ROLE_MAP } from '../src/config/roles.js';
@@ -714,17 +714,22 @@ test('抓手抓现行: 看行为线索,等对方拿起外卖后上前核对', ()
   settle(engine);
   assert.equal(engine.extract(), true);
   const summary = engine.lastSummary;
+  const mods = getModifiers(state.data);
+  const allowance = Math.round(mods.scene.baseYield * BASE_RULES.CATCHER_SHIFT_ALLOWANCE / mods.scene.attempts);
   assert.equal(summary.faction, 'catcher');
   assert.equal(summary.outcome, 'clean');
   assert.equal(summary.stamp, '顺利收手');
-  assert.equal(summary.credited, result.gain);
-  assert.equal(summary.cleanBonus, Math.round(result.gain * getModifiers(state.data).scene.cleanBonus));
+  assert.equal(summary.stipend, 0);
+  assert.equal(summary.catchEarned, result.gain);
+  assert.equal(summary.allowance, allowance);
+  assert.equal(summary.credited, result.gain + allowance);
+  assert.equal(summary.cleanBonus, Math.round(summary.gross * mods.scene.cleanBonus));
   assert.equal(summary.net, summary.credited + summary.cleanBonus);
   assert.equal(state.data.wallet, summary.net);
   assert.equal(state.data.stats.hits, 1);
 });
 
-test('抓手失误: 误拦正常取餐与放走偷手各加 1 失误,满额被迫收手', () => {
+test('抓手失误: 误拦与放走各加 1 失误,满额被换下仍照常结算工时', () => {
   const state = newFactionState('catcher', new MemoryStorage(), { rng: () => 0.5 });
   const engine = new GameEngine(state, { rng: () => 0.5 });
   engine.activate();
@@ -766,9 +771,15 @@ test('抓手失误: 误拦正常取餐与放走偷手各加 1 失误,满额被�
   const summary = engine.lastSummary;
   assert.equal(summary.outcome, 'caught');
   assert.equal(summary.stamp, '失误满额收手');
-  assert.equal(summary.credited, 0);
+  assert.equal(summary.stipend, 0);
+  assert.equal(summary.catchEarned, 0);
+  assert.equal(summary.cleanBonus, 0);
   assert.equal(summary.misses, 3);
-  assert.equal(state.data.wallet, 0);
+  assert.equal(summary.allowance, Math.round(mods.scene.baseYield * BASE_RULES.CATCHER_SHIFT_ALLOWANCE * 3 / mods.scene.attempts));
+  assert.ok(summary.allowance > 0);
+  assert.equal(summary.credited, summary.allowance);
+  assert.equal(summary.net, summary.credited);
+  assert.equal(state.data.wallet, summary.net);
   assert.equal(state.data.stats.caught, 1);
 });
 
@@ -940,6 +951,91 @@ test('折返事件: 抓手核对窗口收紧三成', () => {
   const span = engine.round.person.leaveAt - engine.round.person.grabAt;
   const fullSpan = DESIGN.CATCHER_LEAVE_WINDOW_MIN_MS + 0.5 * DESIGN.CATCHER_LEAVE_WINDOW_VAR_MS;
   assert.equal(span, Math.round(fullSpan * 0.7));
+});
+
+test('抓手放行收入: 整班只放行正常取餐也有值守补贴与工时津贴', () => {
+  const state = newFactionState('catcher', new MemoryStorage(), { rng: () => 0.5 });
+  const engine = new GameEngine(state, { rng: () => 0.5 });
+  engine.activate();
+  startAndBegin(engine);
+  const mods = getModifiers(state.data);
+  const attempts = engine.shift.attempts;
+  const stipend = Math.max(1, Math.round(mods.scene.baseYield * BASE_RULES.CATCHER_ROUND_STIPEND));
+  for (let i = 0; i < attempts; i += 1) {
+    assert.equal(engine.phase, PHASES.READY);
+    const person = engine.round.person;
+    person.intent = 'normal';
+    person.approachAt = 0;
+    person.grabAt = 0;
+    person.leaveAt = 0;
+    engine.update(20);
+  }
+  assert.equal(engine.phase, PHASES.SUMMARY);
+  const summary = engine.lastSummary;
+  const expectedAllowance = Math.max(1, Math.round(mods.scene.baseYield * BASE_RULES.CATCHER_SHIFT_ALLOWANCE));
+  assert.equal(summary.outcome, 'clean');
+  assert.equal(summary.hits, 0);
+  assert.equal(summary.misses, 0);
+  assert.equal(summary.stipend, stipend * attempts);
+  assert.equal(summary.catchEarned, 0);
+  assert.equal(summary.allowance, expectedAllowance);
+  assert.equal(summary.gross, expectedAllowance + stipend * attempts);
+  assert.equal(summary.credited, summary.gross);
+  assert.equal(summary.cleanBonus, Math.round(summary.gross * mods.scene.cleanBonus));
+  assert.equal(summary.net, summary.credited + summary.cleanBonus);
+  assert.equal(state.data.wallet, summary.net);
+  assert.equal(state.data.satiation, 65 - DESIGN.ACTION_SATIATION_COST * attempts);
+});
+
+test('抓手收手门槛: 未守满一轮不可收手,守一轮后所得非零', () => {
+  const state = newFactionState('catcher', new MemoryStorage(), { rng: () => 0.5 });
+  const engine = new GameEngine(state, { rng: () => 0.5 });
+  engine.activate();
+  startAndBegin(engine);
+  assert.equal(engine.finishEarly(), false);
+  assert.equal(engine.phase, PHASES.READY);
+  engine.round.person.intent = 'normal';
+  engine.round.person.approachAt = 0;
+  engine.round.person.grabAt = 0;
+  engine.round.person.leaveAt = 0;
+  engine.update(20);
+  assert.equal(engine.phase, PHASES.READY);
+  assert.equal(engine.extract(), true);
+  const summary = engine.lastSummary;
+  assert.equal(summary.outcome, 'clean');
+  assert.ok(summary.allowance >= 1);
+  assert.ok(summary.stipend >= 1);
+  assert.ok(summary.net > 0);
+});
+
+test('抓手贵重目标: 拦下带封签的偷手触发人赃并获并计入连抓', () => {
+  const state = newFactionState('catcher', new MemoryStorage(), { rng: () => 0.5 });
+  const engine = new GameEngine(state, { rng: () => 0.5 });
+  engine.activate();
+  startAndBegin(engine);
+  const mods = getModifiers(state.data);
+  engine.round.person.intent = 'thief';
+  engine.round.person.bagId = 2;
+  engine.round.person.pickedUp = true;
+  const bag = engine.round.bags[1];
+  bag.seal = true;
+  bag.baseValue = 24;
+  const result = engine.confront('manual');
+  assert.equal(result.type, 'crit');
+  assert.equal(result.crit, true);
+  assert.equal(result.gain, calcGain(24, 1, true, mods));
+  assert.equal(engine.shift.crits, 1);
+  settle(engine);
+  assert.equal(engine.extract(), true);
+  assert.equal(engine.lastSummary.crits, 1);
+});
+
+test('离线搭档: 自动搭档离线按工时、值守与抓获折算金币', () => {
+  const state = newFactionState('catcher', new MemoryStorage());
+  state.creditCoins(1000);
+  assert.equal(state.buyUpgrade('auto').ok, true);
+  assert.equal(state.setAutoEnabled(true), true);
+  assert.ok(calcOfflineCoins(getModifiers(state.data), 3600) > 0);
 });
 
 test('图鉴扩展: 新增外卖品类数值合法并参与抽取', () => {

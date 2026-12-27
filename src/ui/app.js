@@ -293,6 +293,7 @@ export class AppUI {
     });
     this.engine.addEventListener('round-start', (event) => this.onRoundStart(event.detail));
     this.engine.addEventListener('attempt', (event) => this.onAttempt(event.detail));
+    this.engine.addEventListener('stipend', (event) => this.onStipend(event.detail));
     this.engine.addEventListener('shift-end', (event) => this.onShiftEnd(event.detail));
     this.engine.addEventListener('shift-leave', this.onShiftLeave);
     this.engine.addEventListener('state-changed', this.onStateChanged);
@@ -362,8 +363,14 @@ export class AppUI {
       event.stopPropagation();
       if (!this.engine.isShiftActive()) return;
       this.ensureAudio();
-      this.audio.play('click');
       this.resetPointerState();
+      const shift = this.engine.shift;
+      if (shift && shift.faction === 'catcher' && shift.attemptsDone === 0) {
+        this.audio.play('deny');
+        this.showToast('先守一轮再收手', 'info');
+        return;
+      }
+      this.audio.play('click');
       if (this.engine.isAutoControlling()) this.engine.stopAuto('cash-out');
       this.engine.finishEarly();
       this.cashOutBtn.blur();
@@ -887,6 +894,13 @@ export class AppUI {
     this.updateActionButtons();
   }
 
+  onStipend(detail) {
+    if (this.mode !== 'shifting') return;
+    this.spawnFloat(`值守 +${formatExact(detail.gain)}`, 'quiet', null);
+    this.updateHud();
+    this.updateSatiation();
+  }
+
   onShiftEnd(summary) {
     this.setMode('summary');
     this.lookKeys.clear();
@@ -897,10 +911,12 @@ export class AppUI {
       this.world.setDanger(0, false);
     }
     this.lastWatcherState = null;
-    if (summary.caught) {
+    if (summary.caught && summary.faction === 'thief') {
       if (this.world) this.world.playCaught();
       this.audio.play('caught');
       this.flashStage('caught');
+    } else if (summary.caught) {
+      this.audio.play('warn');
     } else {
       this.audio.play('summary');
     }
@@ -1860,7 +1876,7 @@ export class AppUI {
     const catcher = summary.faction === 'catcher';
     const labels = factionLabels(summary.faction);
     const stillAuto = Boolean(summary.isAuto && this.state.data.autoEnabled);
-    const tone = summary.outcome === 'clean' ? 'clean' : summary.outcome === 'caught' ? 'caught' : 'early';
+    const tone = summary.outcome === 'clean' ? 'clean' : summary.outcome === 'caught' && !catcher ? 'caught' : 'early';
     const stamp = summary.stamp;
     const netText = summary.net >= 0
       ? `+${formatExact(summary.net)}`
@@ -1877,12 +1893,21 @@ export class AppUI {
       ? `<div class="summary-line is-event"><span>群聊与突发</span><span>${summary.events} 次${summary.redHanded > 0 ? ` · 折返 ${summary.redHanded}` : ''}</span></div>`
       : '';
     const grossLine = catcher
-      ? summary.caught
-        ? `<div class="summary-line is-penalty"><span>未结算收益</span><span>-${formatExact(summary.gross)}</span></div>`
-        : `<div class="summary-line"><span>本轮收益</span><span>+${formatExact(summary.credited)}</span></div>`
+      ? [
+          `<div class="summary-line"><span>工时津贴</span><span>+${formatExact(summary.allowance)}</span></div>`,
+          summary.stipend > 0
+            ? `<div class="summary-line"><span>值守补贴</span><span>+${formatExact(summary.stipend)}</span></div>`
+            : '',
+          summary.catchEarned > 0
+            ? `<div class="summary-line is-bonus"><span>抓获奖励</span><span>+${formatExact(summary.catchEarned)}</span></div>`
+            : ''
+        ].join('')
       : summary.caught
         ? `<div class="summary-line is-penalty"><span>未撤估值清空</span><span>-${formatExact(summary.gross)}</span></div>`
         : `<div class="summary-line"><span>本轮估值</span><span>+${formatExact(summary.gross)}</span></div>`;
+    const bonusOut = catcher && summary.caught
+      ? `<div class="summary-line is-penalty"><span>${cleanLabel}</span><span>失误满额不发</span></div>`
+      : bonusLine;
     const lootLine = catcher
       ? `<div class="summary-line"><span>放走与误拦</span><span>${summary.misses} 次</span></div>`
       : summary.confiscated > 0
@@ -1917,7 +1942,7 @@ export class AppUI {
         <div class="summary-ledger">
           ${grossLine}
           ${eventLine}
-          ${bonusLine}
+          ${bonusOut}
           ${penaltyLine}
           ${lootLine}
           <div class="summary-line is-wallet"><span>钱包现有</span><span>${formatExact(summary.wallet)} 金币</span></div>
@@ -2036,13 +2061,14 @@ export class AppUI {
             <ul class="help-list">
               <li><strong>看线索</strong><span>对订单、按平台找餐、只拿一份多正常;空手来、不看手机、贴着货架、专挑大袋要留心。</span></li>
               <li><strong>等拿起</strong><span>对方拿起外卖再上前核对,提前拦只会打草惊蛇,不记失误。</span></li>
-              <li><strong>核对</strong><span>拦对偷手得分;误拦正常取餐或放走偷手,失误 +1。</span></li>
-              <li><strong>收手</strong><span>随时可收手;抓满 8 次自动收手,失误满额则未结算收益清空。</span></li>
+              <li><strong>核对</strong><span>拦对偷手得抓获奖励;误拦正常取餐或放走偷手,失误 +1。</span></li>
+              <li><strong>收手</strong><span>随时可收手;失误满额被换下,已得收入照常结算,只少收手奖励。</span></li>
             </ul>
           </section>
           <section class="help-section">
             <h3>${icon('alert')} 现场与风险</h3>
             <ul class="help-list">
+              <li><strong>值守</strong><span>正常取餐自行离开得值守补贴;守满 8 轮自动收手。</span></li>
               <li><strong>连抓</strong><span>连续抓到偷手叠加倍率;误拦或放走断连抓。</span></li>
               <li><strong>动静</strong><span>寻物、校卫经过让偷手更谨慎;高峰人流混进更多偷手。</span></li>
               <li><strong>折返</strong><span>有人折返时对方走得更快,看清再拦。</span></li>
@@ -2051,7 +2077,7 @@ export class AppUI {
           <section class="help-section">
             <h3>${icon('spark')} 成长与存档</h3>
             <ul class="help-list">
-              <li><strong>饱食度</strong><span>每次处置耗 ${DESIGN.ACTION_SATIATION_COST} 点;侧栏花 ${DESIGN.CATCHER_MEAL_COST} 金币买饭恢复 ${DESIGN.CATCHER_MEAL_RESTORE} 点。</span></li>
+              <li><strong>饱食度</strong><span>每次处置或值守耗 ${DESIGN.ACTION_SATIATION_COST} 点;侧栏花 ${DESIGN.CATCHER_MEAL_COST} 金币买饭恢复 ${DESIGN.CATCHER_MEAL_RESTORE} 点。</span></li>
               <li><strong>强化与身份</strong><span>强化提收益、容差与失误上限;身份各有主场点位。</span></li>
               <li><strong>自动搭档</strong><span>Lv.1 解锁,自动核对;按空格切回手动。</span></li>
               <li><strong>存档</strong><span>两阵营独立存档;${offline}</span></li>

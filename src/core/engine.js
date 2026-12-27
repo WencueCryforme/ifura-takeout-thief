@@ -287,6 +287,7 @@ export class GameEngine extends EventTarget {
       combo: 0,
       bestCombo: 0,
       earned: 0,
+      stipend: 0,
       loot: [],
       alert: 0,
       maxAlert: mods.maxAlert,
@@ -567,9 +568,31 @@ export class GameEngine extends EventTarget {
     }
   }
 
+  /* 值守补贴: 放走正常取餐算在岗值守,计入本轮收入并消耗饱食度 */
+  accrueQuietStipend() {
+    const shift = this.shift;
+    if (!shift || shift.faction !== 'catcher') return 0;
+    const gain = Math.max(1, Math.round(shift.scene.baseYield * BASE_RULES.CATCHER_ROUND_STIPEND));
+    shift.stipend += gain;
+    shift.earned += gain;
+    const satiationCost = this.state.applySatiationCost(DESIGN.ACTION_SATIATION_COST, shift.mods);
+    this.emit('stipend', {
+      gain,
+      stipend: shift.stipend,
+      earned: shift.earned,
+      satiation: this.state.data.satiation,
+      satiationCost,
+      attemptsDone: shift.attemptsDone + 1,
+      attemptsTotal: shift.attempts,
+      roundIndex: this.round?.index || null
+    });
+    return gain;
+  }
+
   advanceQuietPerson() {
     const shift = this.shift;
     if (!shift) return;
+    if (shift.faction === 'catcher') this.accrueQuietStipend();
     shift.attemptsDone += 1;
     if (shift.attemptsDone >= shift.attempts) {
       this.round = null;
@@ -729,10 +752,11 @@ export class GameEngine extends EventTarget {
     this.beginRound();
   }
 
-  /* 撤离 / 收手: 安全收手把未入账战利品带回; 被逮或失误拉满则未入账收益清空 */
+  /* 撤离 / 收手: 偷手安全撤离把外卖带回; 抓手值守与抓获所得照常结算,收手另有奖励 */
   extract() {
     if (!this.shift) return false;
     if (this.phase !== PHASES.READY && this.phase !== PHASES.STARTING) return false;
+    if (this.shift.faction === 'catcher' && this.shift.attemptsDone === 0) return false;
     this.round = null;
     this.autoClickDone = true;
     this.finishShift();
@@ -747,20 +771,27 @@ export class GameEngine extends EventTarget {
     const shift = this.shift;
     if (!shift) return null;
     const { scene, faction } = shift;
-    const gross = shift.earned;
+    const baseEarned = shift.earned;
+    const roundsDone = Math.max(0, Math.min(shift.attempts, shift.attemptsDone));
+    const allowance = faction === 'catcher' && roundsDone > 0
+      ? Math.max(1, Math.round(scene.baseYield * BASE_RULES.CATCHER_SHIFT_ALLOWANCE * roundsDone / shift.attempts))
+      : 0;
+    const gross = baseEarned + allowance;
     let cleanBonus = 0;
     let credited = 0;
     let stored = 0;
     let keptLoot = [];
-    if (!shift.caught) {
-      if (faction === 'thief') {
+    if (faction === 'thief') {
+      if (!shift.caught) {
         this.state.decayBackpack();
         keptLoot = shift.loot;
         stored = this.state.addLoot(keptLoot);
         cleanBonus = Math.round(gross * scene.cleanBonus);
         if (cleanBonus > 0) this.state.creditCoins(cleanBonus);
-      } else {
-        credited = this.state.creditCoins(gross);
+      }
+    } else {
+      credited = gross > 0 ? this.state.creditCoins(gross) : 0;
+      if (!shift.caught) {
         cleanBonus = Math.round(gross * scene.cleanBonus);
         if (cleanBonus > 0) this.state.creditCoins(cleanBonus);
       }
@@ -792,6 +823,9 @@ export class GameEngine extends EventTarget {
       net: faction === 'catcher' ? credited + cleanBonus : cleanBonus,
       credited,
       gross,
+      allowance,
+      stipend: faction === 'catcher' ? shift.stipend : 0,
+      catchEarned: faction === 'catcher' ? Math.max(0, baseEarned - shift.stipend) : baseEarned,
       cleanBonus,
       penalty: 0,
       caught: shift.caught,

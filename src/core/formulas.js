@@ -357,6 +357,21 @@ export function calcOfflineCoins(mods, elapsedSeconds) {
   const critFactor = 1 + mods.critChance * (mods.critMult - 1);
   const expectedPerAttempt = avgBase * avgComboBonus * critFactor * mods.autoHitRate;
   const cycleSeconds = scene.roundTime * DESIGN.AUTO_TIME_FACTOR + 0.55;
+  if (mods.faction === 'catcher') {
+    const thiefChance = clamp(
+      BASE_RULES.CATCHER_THIEF_BASE + (scene.difficulty - 1) * BASE_RULES.CATCHER_THIEF_DIFF_STEP,
+      0.12,
+      0.72
+    );
+    const stipend = Math.max(1, Math.round(scene.baseYield * BASE_RULES.CATCHER_ROUND_STIPEND));
+    const allowance = scene.baseYield * BASE_RULES.CATCHER_SHIFT_ALLOWANCE * 0.85;
+    const catches = scene.attempts * thiefChance * mods.autoHitRate;
+    const stipends = scene.attempts * (1 - thiefChance) * stipend;
+    const shiftExpect = (allowance + stipends + catches * avgBase * avgComboBonus * critFactor)
+      * (1 + scene.cleanBonus);
+    const perSecond = shiftExpect / (scene.attempts * cycleSeconds);
+    return Math.max(0, Math.floor(perSecond * cappedSeconds * DESIGN.OFFLINE_EFFICIENCY));
+  }
   const netFactor = (1 + scene.cleanBonus)
     * (1 - scene.catchPenalty * (1 - mods.autoHitRate) * 1.5);
   const perSecond = (expectedPerAttempt * netFactor * mods.saleMult) / cycleSeconds;

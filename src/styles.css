@@ -349,6 +349,11 @@ svg.icon {
 .float-text.is-miss {
   color: var(--danger-ink);
 }
+
+.float-text.is-quiet {
+  color: var(--green-ink);
+  font-size: 14px;
+}
 /* 大厅行动栏 */
 .idle-bar {
   position: absolute;
