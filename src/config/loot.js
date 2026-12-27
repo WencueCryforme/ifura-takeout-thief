@@ -73,6 +73,36 @@ export const LOOT_KINDS = Object.freeze([
     note: '早餐摊的经典搭配,一袋装走'
   }),
   Object.freeze({
+    id: 'jianbing',
+    name: '煎饼果子',
+    value: 10,
+    nutrition: 14,
+    attr: 'stamina',
+    weight: 1.0,
+    conspicuous: 1,
+    note: '纸袋一裹,边走边吃'
+  }),
+  Object.freeze({
+    id: 'guandongzhu',
+    name: '关东煮',
+    value: 11,
+    nutrition: 13,
+    attr: 'agility',
+    weight: 0.9,
+    conspicuous: 2,
+    note: '汤杯冒热气,一拎就晃'
+  }),
+  Object.freeze({
+    id: 'zhujiao',
+    name: '猪脚饭',
+    value: 20,
+    nutrition: 26,
+    attr: 'nerve',
+    weight: 0.7,
+    conspicuous: 2,
+    note: '卤汁入味,盒子压手'
+  }),
+  Object.freeze({
     id: 'heiniu',
     name: '和牛便当',
     value: 34,
@@ -80,7 +110,7 @@ export const LOOT_KINDS = Object.freeze([
     attr: 'luck',
     weight: 0.35,
     conspicuous: 3,
-    note: '礼宾代收的那份,盒子沉甸甸'
+    note: '校门口最打眼的那份,盒子沉甸甸'
   })
 ]);
 

@@ -69,7 +69,7 @@
         <section class="shift-hud" id="shiftHud" aria-label="行动状态" hidden>
           <div class="shift-top">
             <div class="hud-chip">
-              <small id="hudEarnedLabel">本轮估值</small>
+              <small id="hudEarnedLabel">估值</small>
               <strong class="hud-number"><i class="coin-dot" aria-hidden="true"></i><span id="hudEarned">0</span></strong>
             </div>
             <div class="hud-chip">
@@ -77,11 +77,11 @@
               <strong class="hud-number"><span id="hudCombo">×0</span><em id="hudComboBonus">+0%</em></strong>
             </div>
             <div class="hud-chip">
-              <small id="hudProgressLabel">进度</small>
+              <small id="hudProgressLabel">到手</small>
               <strong class="hud-number"><span id="hudProgress">0 / 8</span></strong>
             </div>
             <div class="hud-chip">
-              <small id="hudSatiationLabel">饱食度</small>
+              <small id="hudSatiationLabel">饱食</small>
               <strong class="hud-number"><span id="hudSatiation">65 / 100</span></strong>
             </div>
             <div class="hud-chip hud-chip-alert" id="hudAlertChip">
@@ -92,13 +92,13 @@
 
           <div class="hud-status">
             <div class="status-chip loot-chip" id="lootChip">
-              <span class="status-label" id="lootChipLabel">未收手收益</span>
+              <span class="status-label" id="lootChipLabel">待收</span>
               <strong id="lootChipValue">0 份</strong>
             </div>
             <div class="status-chip watcher-chip is-safe" id="watcherChip">
               <span class="watcher-dot" aria-hidden="true"></span>
               <span class="status-label" id="watcherChipLabel">现场</span>
-              <strong id="watcherText">有人往货架来了</strong>
+              <strong id="watcherText">有人靠近</strong>
             </div>
             <div class="status-chip risk-chip" id="riskChip" hidden>
               <span class="status-label">风声</span>
@@ -136,14 +136,14 @@
         <section class="faction-bar" id="factionBar" aria-label="阵营切换">
           <button class="faction-option" type="button" data-faction="catcher" aria-pressed="false">
             <span class="faction-option-icon" data-icon="shield" aria-hidden="true"></span>
-            <span class="faction-option-text"><strong>抓手</strong><small>观察行为再核对</small></span>
+            <span class="faction-option-text"><strong>抓手</strong><small>看线索再核对</small></span>
           </button>
           <button class="faction-option" type="button" data-faction="thief" aria-pressed="false">
             <span class="faction-option-icon" data-icon="mask" aria-hidden="true"></span>
-            <span class="faction-option-text"><strong>偷手</strong><small>搜点顺手牵羊</small></span>
+            <span class="faction-option-text"><strong>偷手</strong><small>看人流顺手拿</small></span>
           </button>
         </section>
-        <p class="faction-note" id="factionNote">两阵营存档独立,对手由算法接管</p>
+        <p class="faction-note" id="factionNote">独立存档 · 对手由算法接管</p>
 
         <section class="wallet-card" id="walletCard" aria-label="金币与解锁进度">
           <div class="wallet-row">
@@ -164,7 +164,7 @@
             <span id="satiationLabel">饱食度</span>
             <strong id="panelSatiation">65 / 100</strong>
           </div>
-          <button class="meal-btn" id="mealBtn" type="button" hidden>吃份盒饭恢复精力</button>
+          <button class="meal-btn" id="mealBtn" type="button" hidden>顺路买份饭</button>
         </section>
 
         <nav class="tabs" role="tablist" aria-label="配置面板">
@@ -176,7 +176,7 @@
 
         <div class="shift-lock" id="shiftLock" hidden>
           <span class="lock-dot" aria-hidden="true"></span>
-          行动进行中,撤离后可调整
+          行动中不可调整
         </div>
 
         <div class="panel-body" id="panelBody">
@@ -192,13 +192,13 @@
       <div id="modalRoot"></div>
 
       <div id="webglFallback" class="webgl-fallback" hidden>
-        <strong>3D 场景没能启动</strong>
-        <p>当前设备或浏览器没有可用的 WebGL,请开启硬件加速或换用支持 WebGL 的浏览器。</p>
+        <strong>3D 场景未启动</strong>
+        <p>设备或浏览器不支持 WebGL,请开启硬件加速或更换浏览器。</p>
       </div>
     </div>
 
     <noscript>
-      <div class="noscript">本游戏需要启用 JavaScript 才能运行。</div>
+      <div class="noscript">需要启用 JavaScript 才能运行。</div>
     </noscript>
     <script type="module" src="./main.js"></script>
   </body>

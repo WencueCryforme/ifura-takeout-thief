@@ -28,6 +28,44 @@ function rollBags(rng, scene, mods) {
 const CROWD_STATES = Object.freeze(['peak', 'normal', 'sparse']);
 const WATCHER_STATES = Object.freeze(['safe', 'look', 'patrol']);
 
+/* 四处点位的现场脾气: 人群、留意与事件权重各不相同,让点位打起来有区别 */
+export const SCENE_DYNAMICS = Object.freeze({
+  university: Object.freeze({
+    crowd: Object.freeze({ peak: 0.50, normal: 0.35, sparse: 0.15 }),
+    watcher: Object.freeze({ safe: 0.50, look: 0.30, patrol: 0.20 }),
+    events: Object.freeze({ crackdown: 1, patrol: 1, luck: 1.2, spotcheck: 0.6 })
+  }),
+  office: Object.freeze({
+    crowd: Object.freeze({ peak: 0.35, normal: 0.40, sparse: 0.25 }),
+    watcher: Object.freeze({ safe: 0.30, look: 0.45, patrol: 0.25 }),
+    events: Object.freeze({ crackdown: 1, patrol: 1.4, luck: 1, spotcheck: 1 })
+  }),
+  market: Object.freeze({
+    crowd: Object.freeze({ peak: 0.45, normal: 0.30, sparse: 0.25 }),
+    watcher: Object.freeze({ safe: 0.32, look: 0.36, patrol: 0.32 }),
+    events: Object.freeze({ crackdown: 1.15, patrol: 1.15, luck: 1.4, spotcheck: 1.3 })
+  }),
+  luxury: Object.freeze({
+    crowd: Object.freeze({ peak: 0.25, normal: 0.35, sparse: 0.40 }),
+    watcher: Object.freeze({ safe: 0.22, look: 0.48, patrol: 0.30 }),
+    events: Object.freeze({ crackdown: 1.3, patrol: 1.3, luck: 0.8, spotcheck: 1.2 })
+  })
+});
+
+function getDynamics(sceneId) {
+  return SCENE_DYNAMICS[sceneId] || SCENE_DYNAMICS.university;
+}
+
+function pickWeighted(rng, table) {
+  const entries = Object.entries(table);
+  let roll = rng();
+  for (const [key, weight] of entries) {
+    roll -= weight;
+    if (roll <= 0) return key;
+  }
+  return entries[entries.length - 1][0];
+}
+
 const NORMAL_CUES = Object.freeze([
   '看手机订单',
   '按平台找餐',
@@ -234,8 +272,9 @@ export class GameEngine extends EventTarget {
       : Boolean(fromAuto);
     const auto = wantsAuto && Boolean(this.state.data.autoEnabled && mods.autoUnlocked);
     const scene = mods.scene;
-    const crowdIndex = Math.floor(this.rng() * CROWD_STATES.length);
-    const watcherIndex = Math.floor(this.rng() * WATCHER_STATES.length);
+    const dynamics = getDynamics(scene.id);
+    const crowdState = pickWeighted(this.rng, dynamics.crowd);
+    const watcherState = pickWeighted(this.rng, dynamics.watcher);
     this.shift = {
       faction,
       mods,
@@ -255,9 +294,10 @@ export class GameEngine extends EventTarget {
       risk: 0,
       riskOrders: 0,
       events: 0,
-      crowdState: CROWD_STATES[crowdIndex],
+      redHanded: 0,
+      crowdState: CROWD_STATES.includes(crowdState) ? crowdState : 'normal',
       crowdLeft: DESIGN.THIEF_CROWD_CYCLE_MIN_MS + this.rng() * DESIGN.THIEF_CROWD_CYCLE_VAR_MS,
-      watcherState: WATCHER_STATES[watcherIndex],
+      watcherState: WATCHER_STATES.includes(watcherState) ? watcherState : 'safe',
       watcherLeft: DESIGN.THIEF_WATCHER_MIN_MS + this.rng() * DESIGN.THIEF_WATCHER_VAR_MS,
       lingerMs: 0
     };
@@ -277,12 +317,14 @@ export class GameEngine extends EventTarget {
 
   rollRoundEvent(shift, riskActive) {
     const sceneEvents = getSceneEvents(shift.scene.id, shift.faction);
+    const bias = getDynamics(shift.scene.id).events;
     const pool = [];
     if (!riskActive) {
-      pool.push({ weight: BASE_RULES.CRACKDOWN_CHANCE, kind: 'crackdown', ...sceneEvents.crackdown });
-      pool.push({ weight: BASE_RULES.PATROL_CHANCE, kind: 'patrol', ...sceneEvents.patrol });
+      pool.push({ weight: BASE_RULES.CRACKDOWN_CHANCE * bias.crackdown, kind: 'crackdown', ...sceneEvents.crackdown });
+      pool.push({ weight: BASE_RULES.PATROL_CHANCE * bias.patrol, kind: 'patrol', ...sceneEvents.patrol });
+      pool.push({ weight: BASE_RULES.SPOTCHECK_CHANCE * bias.spotcheck, kind: 'spotcheck', ...sceneEvents.spotcheck });
     }
-    pool.push({ weight: BASE_RULES.LUCKY_CHANCE, kind: 'luck', ...sceneEvents.luck });
+    pool.push({ weight: BASE_RULES.LUCKY_CHANCE * bias.luck, kind: 'luck', ...sceneEvents.luck });
     let roll = this.rng();
     for (const item of pool) {
       if (roll < item.weight) {
@@ -309,6 +351,7 @@ export class GameEngine extends EventTarget {
     }
     const event = this.rollRoundEvent(shift, shift.risk > 0);
     let lucky = false;
+    let spotcheck = false;
     if (event) {
       shift.events += 1;
       if (event.kind === 'crackdown' || event.kind === 'patrol') {
@@ -316,6 +359,8 @@ export class GameEngine extends EventTarget {
         shift.riskOrders = event.orders;
       } else if (event.kind === 'luck') {
         lucky = true;
+      } else if (event.kind === 'spotcheck') {
+        spotcheck = true;
       }
     }
     const mods = shift.mods;
@@ -331,6 +376,8 @@ export class GameEngine extends EventTarget {
       risk: riskActive,
       riskOrders: shift.riskOrders,
       lucky,
+      spotcheck,
+      redHanded: spotcheck && shift.faction === 'thief',
       event,
       auto: null,
       resolved: false
@@ -338,6 +385,11 @@ export class GameEngine extends EventTarget {
     round.features = buildFeatures({ faction: shift.faction, bag: bags[0], shift });
     if (shift.faction === 'catcher') {
       const person = buildPerson(this.rng, bags, shift.scene, riskActive);
+      /* 折返动静下,取餐人停留更短,核对窗口收紧 */
+      if (spotcheck) {
+        const windowSpan = person.leaveAt - person.grabAt;
+        person.leaveAt = person.grabAt + Math.round(windowSpan * BASE_RULES.CATCHER_SPOTCHECK_WINDOW);
+      }
       round.person = person;
       round.targetBagId = person.bagId;
       if (this.isAutoControlling()) {
@@ -398,6 +450,7 @@ export class GameEngine extends EventTarget {
     if (shift.watcherState !== 'safe') delta += 1;
     if (shift.risk > 0) delta += 1;
     if (round?.lucky) delta -= 1;
+    if (round?.spotcheck) delta += BASE_RULES.SPOTCHECK_ALERT_DELTA;
     return Math.max(1, delta);
   }
 
@@ -500,16 +553,15 @@ export class GameEngine extends EventTarget {
     const shift = this.shift;
     if (!shift) return;
     shift.crowdLeft -= dt;
+    const dynamics = getDynamics(shift.scene.id);
     if (shift.crowdLeft <= 0) {
-      const nextIndex = Math.floor(this.rng() * CROWD_STATES.length);
-      shift.crowdState = CROWD_STATES[nextIndex];
+      shift.crowdState = pickWeighted(this.rng, dynamics.crowd);
       shift.crowdLeft = DESIGN.THIEF_CROWD_CYCLE_MIN_MS
         + this.rng() * DESIGN.THIEF_CROWD_CYCLE_VAR_MS;
     }
     shift.watcherLeft -= dt;
     if (shift.watcherLeft <= 0) {
-      const nextIndex = Math.floor(this.rng() * WATCHER_STATES.length);
-      shift.watcherState = WATCHER_STATES[nextIndex];
+      shift.watcherState = pickWeighted(this.rng, dynamics.watcher);
       shift.watcherLeft = DESIGN.THIEF_WATCHER_MIN_MS
         + this.rng() * DESIGN.THIEF_WATCHER_VAR_MS;
     }
@@ -557,6 +609,8 @@ export class GameEngine extends EventTarget {
     shift.bestCombo = Math.max(shift.bestCombo, comboAfter);
     shift.earned += gain;
     if (loot) shift.loot.push(loot);
+    const redHanded = Boolean(shift.faction === 'thief' && round.spotcheck);
+    if (redHanded) shift.redHanded += 1;
     if (attention > 0) shift.alert = Math.min(shift.maxAlert, shift.alert + attention);
     const satiationCost = this.state.applySatiationCost(DESIGN.ACTION_SATIATION_COST, shift.mods);
     const alertFull = shift.alert >= shift.maxAlert;
@@ -580,7 +634,7 @@ export class GameEngine extends EventTarget {
       alertMax: shift.maxAlert,
       alertDelta: attention,
       alertFull,
-      redHanded: false,
+      redHanded,
       attemptsDone: shift.attemptsDone,
       attemptsTotal: shift.attempts,
       earned: shift.earned,
@@ -757,7 +811,7 @@ export class GameEngine extends EventTarget {
       alertMax: shift.maxAlert,
       satiation: this.state.data.satiation,
       maxSatiation: shift.mods.maxSatiation,
-      redHanded: 0,
+      redHanded: shift.redHanded || 0,
       events: shift.events,
       wallet: this.state.data.wallet,
       totalEarned: this.state.data.totalEarned,

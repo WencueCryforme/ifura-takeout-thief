@@ -1,4 +1,4 @@
-/* 属性强化: 两阵营各有六项强化,共用效果机制与不同文案 */
+/* 属性强化: 两阵营各有六项强化,共用效果机制与简短文案 */
 const THIEF_UPGRADES = Object.freeze([
   Object.freeze({
     id: 'speed',
@@ -6,7 +6,7 @@ const THIEF_UPGRADES = Object.freeze([
     glyph: 'speed',
     accent: '#ffb454',
     summary: '基础收益',
-    description: '每级使每单基础收益 +10%。',
+    description: '每级每单基础收益 +10%。',
     baseCost: 30,
     growth: 1.58,
     maxLevel: 25
@@ -17,7 +17,7 @@ const THIEF_UPGRADES = Object.freeze([
     glyph: 'precision',
     accent: '#ff7aa8',
     summary: '金色封签率',
-    description: '每级使目标袋出现金色封签的概率 +1.2%,点中封签即可暴击。',
+    description: '每级金色封签率 +1.2%,点中封签暴击。',
     baseCost: 45,
     growth: 1.55,
     maxLevel: 20
@@ -28,7 +28,7 @@ const THIEF_UPGRADES = Object.freeze([
     glyph: 'footwork',
     accent: '#6fd6ff',
     summary: '点选容差',
-    description: '每级使点中袋子的判定容差与封签判定范围 +4%,顺手拿走更从容。',
+    description: '每级点选容差 +4%。',
     baseCost: 40,
     growth: 1.60,
     maxLevel: 15
@@ -39,7 +39,7 @@ const THIEF_UPGRADES = Object.freeze([
     glyph: 'combo',
     accent: '#ff8a5b',
     summary: '连击加成',
-    description: '每级使每层连击加成 +0.25%,每 4 级连击上限 +1。',
+    description: '每级每层连击 +0.25%,每 4 级连击上限 +1。',
     baseCost: 55,
     growth: 1.60,
     maxLevel: 20
@@ -50,7 +50,7 @@ const THIEF_UPGRADES = Object.freeze([
     glyph: 'scoutUp',
     accent: '#8fe3b0',
     summary: '被注意上限',
-    description: '每 3 级使被注意上限 +1,能多扛一次动静。',
+    description: '每 3 级被注意上限 +1。',
     baseCost: 80,
     growth: 1.80,
     maxLevel: 15
@@ -61,7 +61,7 @@ const THIEF_UPGRADES = Object.freeze([
     glyph: 'auto',
     accent: '#b39bff',
     summary: '自动代班',
-    description: '解锁后自动挑动静合适的袋子下手并在拿不动前撤离,升级提高代班命中率。',
+    description: '解锁自动代班,升级提高命中率。',
     baseCost: 180,
     growth: 1.70,
     maxLevel: 10
@@ -75,7 +75,7 @@ const CATCHER_UPGRADES = Object.freeze([
     glyph: 'speed',
     accent: '#6fd6ff',
     summary: '基础收益',
-    description: '每级使每次抓获基础收益 +10%。',
+    description: '每级每次抓获基础收益 +10%。',
     baseCost: 30,
     growth: 1.58,
     maxLevel: 25
@@ -86,7 +86,7 @@ const CATCHER_UPGRADES = Object.freeze([
     glyph: 'precision',
     accent: '#ff7aa8',
     summary: '贵重外卖率',
-    description: '每级使目标袋出现带封签贵重外卖的概率 +1.2%,点中封签核对可人赃并获。',
+    description: '每级贵重外卖率 +1.2%,点中封签人赃并获。',
     baseCost: 45,
     growth: 1.55,
     maxLevel: 20
@@ -97,7 +97,7 @@ const CATCHER_UPGRADES = Object.freeze([
     glyph: 'footwork',
     accent: '#6fd6ff',
     summary: '点选容差',
-    description: '每级使点中袋子的判定容差与封签判定范围 +4%,核对更从容。',
+    description: '每级点选容差 +4%。',
     baseCost: 40,
     growth: 1.60,
     maxLevel: 15
@@ -108,7 +108,7 @@ const CATCHER_UPGRADES = Object.freeze([
     glyph: 'combo',
     accent: '#ff8a5b',
     summary: '连抓加成',
-    description: '每级使每层连抓加成 +0.25%,每 4 级连抓上限 +1。',
+    description: '每级每层连抓 +0.25%,每 4 级连抓上限 +1。',
     baseCost: 55,
     growth: 1.60,
     maxLevel: 20
@@ -119,7 +119,7 @@ const CATCHER_UPGRADES = Object.freeze([
     glyph: 'scoutUp',
     accent: '#8fe3b0',
     summary: '失误上限',
-    description: '每 3 级使失误上限 +1,能多扛一次放走。',
+    description: '每 3 级失误上限 +1。',
     baseCost: 80,
     growth: 1.80,
     maxLevel: 15
@@ -130,7 +130,7 @@ const CATCHER_UPGRADES = Object.freeze([
     glyph: 'auto',
     accent: '#b39bff',
     summary: '自动核对',
-    description: '解锁后搭档自动观察线索并核对偷手,失误接近上限时自动收手,升级提高搭档命中率。',
+    description: '解锁自动搭档,升级提高命中率。',
     baseCost: 180,
     growth: 1.70,
     maxLevel: 10

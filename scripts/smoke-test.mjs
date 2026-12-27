@@ -5,7 +5,7 @@ import { DEFAULT_FACTION } from '../src/config/factions.js';
 import { SCENES, SCENE_MAP } from '../src/config/scenes.js';
 import { ROLES, ROLE_MAP } from '../src/config/roles.js';
 import { UPGRADES, UPGRADE_MAP } from '../src/config/upgrades.js';
-import { ATTRIBUTE_INFO, TRAIT_MAP } from '../src/config/loot.js';
+import { ATTRIBUTE_INFO, LOOT_KINDS, TRAIT_MAP } from '../src/config/loot.js';
 import { AI_FEATURE_COUNT, buildFeatures, createAiModel } from '../src/core/aiModel.js';
 import {
   calcGain,
@@ -244,12 +244,13 @@ test('偷手顺手拿走: 点击袋子立即到手并累积被注意,主动撤�
   engine.shift.riskOrders = 0;
   round.lucky = false;
   const first = round.bags[0];
+  const expectedAttention = engine.thiefAttentionDelta(first);
   const result = engine.clickBag(1, 'bag', 'manual');
   assert.equal(result.type, first.seal ? 'crit' : 'hit');
   assert.equal(result.faction, 'thief');
   assert.equal(result.gain, calcGain(first.baseValue, 1, Boolean(first.seal), mods));
-  assert.equal(result.attention, first.conspicuous);
-  assert.equal(engine.shift.alert, first.conspicuous);
+  assert.equal(result.attention, expectedAttention);
+  assert.equal(engine.shift.alert, expectedAttention);
   assert.equal(result.loot.freshness, 1);
   assert.equal(state.data.satiation, 65 - DESIGN.ACTION_SATIATION_COST);
   settle(engine);
@@ -331,7 +332,7 @@ test('被注意上限: 累积被注意满额被逮,未撤外卖没收且背包�
   assert.equal(state.data.backpack.length, 1);
 });
 
-test('风声与人群掩护: 严查增加被注意,高峰人群与夜猫打岔降低被注意', () => {
+test('风声与人群掩护: 严查增加被注意,高峰人群与打岔降低被注意', () => {
   const crackState = newState();
   const crackEngine = new GameEngine(crackState, { rng: () => 0.5 });
   crackEngine.activate();
@@ -891,6 +892,67 @@ test('对手经验清空: 恢复初始体量并生成标准特征', () => {
   assert.equal(built[2], 1);
   assert.equal(built[4], 1);
   assert.equal(built[5], 1);
+});
+
+
+test('点位现场脾气: 不同点位初始留意与事件倾向不同', () => {
+  const uniEngine = new GameEngine(newState(), { rng: () => 0.25 });
+  uniEngine.activate();
+  startAndBegin(uniEngine);
+  assert.equal(uniEngine.shift.watcherState, 'safe');
+
+  const luxState = newState();
+  luxState.creditCoins(SCENE_MAP.luxury.unlockAt);
+  assert.equal(luxState.selectScene('luxury'), true);
+  const luxEngine = new GameEngine(luxState, { rng: () => 0.25 });
+  luxEngine.activate();
+  startAndBegin(luxEngine);
+  assert.equal(luxEngine.shift.watcherState, 'look');
+});
+
+test('折返事件: 偷手这轮下手被注意额外 +2 并记入红手次数', () => {
+  const state = newState();
+  const engine = new GameEngine(state, { rng: makeRng([0.5, 0.5, 0.5, 0.5, 0.25], 0.5) });
+  engine.activate();
+  startAndBegin(engine);
+  engine.shift.crowdState = 'normal';
+  engine.shift.watcherState = 'safe';
+  engine.shift.risk = 0;
+  engine.round.lucky = false;
+  const bag = engine.round.bags[0];
+  bag.conspicuous = 1;
+  const result = engine.clickBag(1, 'bag', 'manual');
+  assert.equal(result.attention, 3);
+  assert.equal(result.redHanded, true);
+  settle(engine);
+  assert.equal(engine.extract(), true);
+  const summary = engine.lastSummary;
+  assert.equal(summary.outcome, 'clean');
+  assert.equal(summary.redHanded, 1);
+});
+
+test('折返事件: 抓手核对窗口收紧三成', () => {
+  const state = newFactionState('catcher');
+  const engine = new GameEngine(state, { rng: makeRng([0.5, 0.5, 0.5, 0.5, 0.25], 0.5) });
+  engine.activate();
+  startAndBegin(engine);
+  assert.equal(engine.round.spotcheck, true);
+  const span = engine.round.person.leaveAt - engine.round.person.grabAt;
+  const fullSpan = DESIGN.CATCHER_LEAVE_WINDOW_MIN_MS + 0.5 * DESIGN.CATCHER_LEAVE_WINDOW_VAR_MS;
+  assert.equal(span, Math.round(fullSpan * 0.7));
+});
+
+test('图鉴扩展: 新增外卖品类数值合法并参与抽取', () => {
+  const ids = new Set(LOOT_KINDS.map((kind) => kind.id));
+  for (const id of ['jianbing', 'guandongzhu', 'zhujiao']) {
+    assert.ok(ids.has(id), `缺少品类 ${id}`);
+  }
+  assert.ok(LOOT_KINDS.length >= 10);
+  for (const kind of LOOT_KINDS) {
+    assert.ok(kind.value > 0 && kind.nutrition > 0);
+    assert.ok(kind.conspicuous >= 1 && kind.conspicuous <= 3);
+    assert.ok(kind.attr && kind.weight > 0);
+  }
 });
 
 let passed = 0;
